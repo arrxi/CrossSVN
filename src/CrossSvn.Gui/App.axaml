@@ -1,0 +1,300 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CrossSvn.Gui.App"
+             RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <x:Double x:Key="CheckBoxSize">14</x:Double>
+      <Thickness x:Key="CheckBoxPadding">5,0,0,0</Thickness>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <!-- Classic TortoiseSVN / Win32 Compact Desktop Palette -->
+          <SolidColorBrush x:Key="DialogBgBrush" Color="#F0F0F0" />
+          <SolidColorBrush x:Key="InputBgBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="CardBgBrush" Color="#F5F5F5" />
+          <SolidColorBrush x:Key="CardBorderBrush" Color="#B8B8B8" />
+          <SolidColorBrush x:Key="GroupBoxBorderBrush" Color="#D0D0D0" />
+          <SolidColorBrush x:Key="ListHeaderBgBrush" Color="#F5F5F5" />
+          <SolidColorBrush x:Key="ListHeaderBorderBrush" Color="#DCDCDC" />
+
+          <SolidColorBrush x:Key="WinBtnBgBrush" Color="#E1E1E1" />
+          <SolidColorBrush x:Key="WinBtnBorderBrush" Color="#ADADAD" />
+          <SolidColorBrush x:Key="WinBtnHoverBgBrush" Color="#E5F1FB" />
+          <SolidColorBrush x:Key="WinBtnHoverBorderBrush" Color="#0078D7" />
+          <SolidColorBrush x:Key="WinBtnPressedBgBrush" Color="#CCE4F7" />
+          <SolidColorBrush x:Key="WinPrimaryBorderBrush" Color="#0078D7" />
+
+          <SolidColorBrush x:Key="ListSelectionBgBrush" Color="#CCE8FF" />
+          <SolidColorBrush x:Key="ListHoverBgBrush" Color="#E5F3FF" />
+
+          <SolidColorBrush x:Key="InfoBannerBgBrush" Color="#EFF6FF" />
+          <SolidColorBrush x:Key="InfoBannerBorderBrush" Color="#93C5FD" />
+          <SolidColorBrush x:Key="InfoBannerFgBrush" Color="#1E3A8A" />
+
+          <SolidColorBrush x:Key="WarnBannerBgBrush" Color="#FFFBEB" />
+          <SolidColorBrush x:Key="WarnBannerBorderBrush" Color="#F59E0B" />
+          <SolidColorBrush x:Key="WarnBannerFgBrush" Color="#92400E" />
+
+          <SolidColorBrush x:Key="SuccessBannerBgBrush" Color="#ECFDF5" />
+          <SolidColorBrush x:Key="SuccessBannerBorderBrush" Color="#34D399" />
+          <SolidColorBrush x:Key="SuccessBannerFgBrush" Color="#065F46" />
+
+          <SolidColorBrush x:Key="PrimaryTextBrush" Color="#111111" />
+          <SolidColorBrush x:Key="AccentRevBrush" Color="#0044AA" />
+          <SolidColorBrush x:Key="SuccessTextBrush" Color="#15803D" />
+          <SolidColorBrush x:Key="WarnTextBrush" Color="#B45309" />
+          <SolidColorBrush x:Key="DangerTextBrush" Color="#CC0000" />
+          <SolidColorBrush x:Key="MutedTextBrush" Color="#555555" />
+
+          <SolidColorBrush x:Key="DiffRemovedBgBrush" Color="#FEE2E2" />
+          <SolidColorBrush x:Key="DiffRemovedSpanBrush" Color="#FCA5A5" />
+          <SolidColorBrush x:Key="DiffAddedBgBrush" Color="#DCFCE7" />
+          <SolidColorBrush x:Key="DiffAddedSpanBrush" Color="#86EFAC" />
+          <SolidColorBrush x:Key="DiffModifiedLeftBgBrush" Color="#FEF3C7" />
+          <SolidColorBrush x:Key="DiffModifiedRightBgBrush" Color="#E0F2FE" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="DialogBgBrush" Color="#1E1E1E" />
+          <SolidColorBrush x:Key="InputBgBrush" Color="#252526" />
+          <SolidColorBrush x:Key="CardBgBrush" Color="#252526" />
+          <SolidColorBrush x:Key="CardBorderBrush" Color="#3F3F46" />
+          <SolidColorBrush x:Key="GroupBoxBorderBrush" Color="#3F3F46" />
+          <SolidColorBrush x:Key="ListHeaderBgBrush" Color="#2D2D30" />
+          <SolidColorBrush x:Key="ListHeaderBorderBrush" Color="#3F3F46" />
+
+          <SolidColorBrush x:Key="WinBtnBgBrush" Color="#333337" />
+          <SolidColorBrush x:Key="WinBtnBorderBrush" Color="#555558" />
+          <SolidColorBrush x:Key="WinBtnHoverBgBrush" Color="#3E3E42" />
+          <SolidColorBrush x:Key="WinBtnHoverBorderBrush" Color="#007ACC" />
+          <SolidColorBrush x:Key="WinBtnPressedBgBrush" Color="#005A9E" />
+          <SolidColorBrush x:Key="WinPrimaryBorderBrush" Color="#3794FF" />
+
+          <SolidColorBrush x:Key="ListSelectionBgBrush" Color="#264F78" />
+          <SolidColorBrush x:Key="ListHoverBgBrush" Color="#2A2D2E" />
+
+          <SolidColorBrush x:Key="InfoBannerBgBrush" Color="#172554" />
+          <SolidColorBrush x:Key="InfoBannerBorderBrush" Color="#3B82F6" />
+          <SolidColorBrush x:Key="InfoBannerFgBrush" Color="#EFF6FF" />
+
+          <SolidColorBrush x:Key="WarnBannerBgBrush" Color="#451A03" />
+          <SolidColorBrush x:Key="WarnBannerBorderBrush" Color="#F59E0B" />
+          <SolidColorBrush x:Key="WarnBannerFgBrush" Color="#FEF3C7" />
+
+          <SolidColorBrush x:Key="SuccessBannerBgBrush" Color="#022C22" />
+          <SolidColorBrush x:Key="SuccessBannerBorderBrush" Color="#10B981" />
+          <SolidColorBrush x:Key="SuccessBannerFgBrush" Color="#ECFDF5" />
+
+          <SolidColorBrush x:Key="PrimaryTextBrush" Color="#E6E6E6" />
+          <SolidColorBrush x:Key="AccentRevBrush" Color="#60A5FA" />
+          <SolidColorBrush x:Key="SuccessTextBrush" Color="#34D399" />
+          <SolidColorBrush x:Key="WarnTextBrush" Color="#FBBF24" />
+          <SolidColorBrush x:Key="DangerTextBrush" Color="#F87171" />
+          <SolidColorBrush x:Key="MutedTextBrush" Color="#9CA3AF" />
+
+          <SolidColorBrush x:Key="DiffRemovedBgBrush" Color="#450A0A" />
+          <SolidColorBrush x:Key="DiffRemovedSpanBrush" Color="#991B1B" />
+          <SolidColorBrush x:Key="DiffAddedBgBrush" Color="#052E16" />
+          <SolidColorBrush x:Key="DiffAddedSpanBrush" Color="#166534" />
+          <SolidColorBrush x:Key="DiffModifiedLeftBgBrush" Color="#451A03" />
+          <SolidColorBrush x:Key="DiffModifiedRightBgBrush" Color="#082F49" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
+    <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
+
+    <!-- Global TortoiseSVN / Classic Compact Win32 Desktop Typography & Surface -->
+    <Style Selector="Window">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Background" Value="{DynamicResource DialogBgBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+
+    <Style Selector="Button">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="23" />
+      <Setter Property="Padding" Value="10,2" />
+      <Setter Property="CornerRadius" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource WinBtnBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WinBtnBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource WinBtnHoverBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WinBtnHoverBorderBrush}" />
+    </Style>
+    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource WinBtnPressedBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WinBtnHoverBorderBrush}" />
+    </Style>
+
+    <!-- TortoiseSVN Default/Primary Action Button (e.g. 确定(O)) with crisp blue focus border -->
+    <Style Selector="Button.tsvn-primary">
+      <Setter Property="MinWidth" Value="78" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WinPrimaryBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+    <Style Selector="Button.tsvn-primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource WinBtnHoverBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WinPrimaryBorderBrush}" />
+    </Style>
+
+    <!-- TortoiseSVN Inline Quick-Select Link Button (全部(A), 无(N), 无版本控制...) -->
+    <Style Selector="Button.tsvn-link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="3,1" />
+      <Setter Property="MinHeight" Value="18" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="Button.tsvn-link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentRevBrush}" />
+    </Style>
+
+    <!-- Compact TortoiseSVN CheckBox & RadioButton (14x14 crisp square instead of 20x20 touch box) -->
+    <Style Selector="CheckBox">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="18" />
+      <Setter Property="MinWidth" Value="18" />
+      <Setter Property="Padding" Value="5,0,0,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="CheckBox /template/ Grid#RootGrid">
+      <Setter Property="MinHeight" Value="18" />
+    </Style>
+    <Style Selector="CheckBox /template/ Border#NormalRectangle">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="CornerRadius" Value="1" />
+    </Style>
+    <Style Selector="CheckBox /template/ Path#CheckGlyph">
+      <Setter Property="Width" Value="9" />
+      <Setter Property="Height" Value="9" />
+    </Style>
+
+    <Style Selector="RadioButton">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="19" />
+      <Setter Property="Padding" Value="5,0,0,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <!-- Compact TextBox & ComboBox -->
+    <Style Selector="TextBox">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="23" />
+      <Setter Property="Padding" Value="5,2" />
+      <Setter Property="CornerRadius" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource InputBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WinBtnBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="ComboBox">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="23" />
+      <Setter Property="Padding" Value="6,2" />
+      <Setter Property="CornerRadius" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource InputBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WinBtnBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <!-- Compact Tabs -->
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="10,3" />
+    </Style>
+
+    <!-- Compact high-density ListBox / TreeView / Menu / DataGrid -->
+    <Style Selector="ListBox">
+      <Setter Property="Background" Value="{DynamicResource InputBgBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="MinHeight" Value="20" />
+      <Setter Property="Padding" Value="4,1" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ListHoverBgBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ListSelectionBgBrush}" />
+    </Style>
+
+    <Style Selector="TreeView">
+      <Setter Property="Background" Value="{DynamicResource InputBgBrush}" />
+      <Setter Property="Padding" Value="2" />
+    </Style>
+    <Style Selector="TreeViewItem">
+      <Setter Property="MinHeight" Value="19" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <Style Selector="MenuItem">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="22" />
+      <Setter Property="Padding" Value="6,2" />
+    </Style>
+
+    <Style Selector="DataGrid">
+      <Setter Property="Background" Value="{DynamicResource InputBgBrush}" />
+      <Setter Property="RowBackground" Value="Transparent" />
+      <Setter Property="VerticalGridLinesBrush" Value="{DynamicResource ListHeaderBorderBrush}" />
+      <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource ListHeaderBorderBrush}" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="DataGridRow">
+      <Setter Property="MinHeight" Value="22" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="DataGridRow:pointerover /template/ Rectangle#BackgroundRectangle">
+      <Setter Property="Fill" Value="{DynamicResource ListHoverBgBrush}" />
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="DataGridRow:selected /template/ Rectangle#BackgroundRectangle">
+      <Setter Property="Fill" Value="{DynamicResource ListSelectionBgBrush}" />
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="DataGridCell">
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="DataGridCell:focus /template/ Grid#FocusVisual">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="DataGridCell:current /template/ Rectangle#CurrencyVisual">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="DataGridColumnHeader">
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="Background" Value="{DynamicResource ListHeaderBgBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ListHeaderBorderBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="AreSeparatorsVisible" Value="True" />
+      <Setter Property="SeparatorBrush" Value="{DynamicResource CardBorderBrush}" />
+    </Style>
+  </Application.Styles>
+</Application>

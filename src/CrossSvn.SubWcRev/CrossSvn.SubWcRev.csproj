@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>xsubwcrev</AssemblyName>
+    <RootNamespace>CrossSvn.SubWcRev</RootNamespace>
+    <Description>Cross-platform TortoiseSVN SubWCRev-compatible build version macro injector (FR-07-05).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CrossSvn.Core\CrossSvn.Core.csproj" />
+  </ItemGroup>
+</Project>

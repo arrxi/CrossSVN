@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>xsvn-daemon</AssemblyName>
+    <RootNamespace>CrossSvn.Daemon</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CrossSvn.Core\CrossSvn.Core.csproj" />
+  </ItemGroup>
+</Project>
