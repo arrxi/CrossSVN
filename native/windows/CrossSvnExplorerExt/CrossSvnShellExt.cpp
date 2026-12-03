@@ -1578,9 +1578,9 @@ namespace
             pushItem(outSub, outSubCount, "-", L"-", L"");
             pushItem(outSub, outSubCount, "add", L"SVN 添加 (Add)", L"Overlays\\overlay_added.ico");
             pushItem(outSub, outSubCount, "shelve", L"SVN 搁置 (Shelve)...", L"shelve.ico");
-            pushItem(outSub, outSubCount, "unshelve", L"SVN 取消搁置 (Unshelve)...", L"shelve.ico");
-            pushItem(outSub, outSubCount, "createpatch", L"SVN 创建补丁 (Create Patch)...", L"shelve.ico");
-            pushItem(outSub, outSubCount, "applypatch", L"SVN 应用补丁 (Apply Patch)...", L"shelve.ico");
+            pushItem(outSub, outSubCount, "unshelve", L"SVN 取消搁置 (Unshelve)...", L"unshelve.ico");
+            pushItem(outSub, outSubCount, "createpatch", L"SVN 创建补丁 (Create Patch)...", L"createpatch.ico");
+            pushItem(outSub, outSubCount, "applypatch", L"SVN 应用补丁 (Apply Patch)...", L"applypatch.ico");
             pushItem(outSub, outSubCount, "properties", L"SVN 属性与元数据 (Properties)...", L"properties.ico");
             pushItem(outSub, outSubCount, "-", L"-", L"");
             pushItem(outSub, outSubCount, "monitor", L"SVN 托盘仓库监控器 (Project Monitor)...", L"monitor.ico");

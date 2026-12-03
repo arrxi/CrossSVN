@@ -280,10 +280,12 @@ function Render-IconBitmap([string]$name, [int]$size) {
             Draw-BlockArrow $g ($s * 0.68) ($s * 0.38) ($s * 0.52) ($s * 0.58) "down" (New-Color 255 112 226 112) (New-Color 255 24 148 42) (New-Color 255 14 92 26)
         }
         "update" {
-            Draw-BlockArrow $g ($s * 0.50) ($s * 0.50) ($s * 0.74) ($s * 0.80) "down" (New-Color 255 88 180 255) (New-Color 255 18 96 196) (New-Color 255 12 58 128)
+            # Crisp emerald green down arrow (classic TortoiseSVN / VCS Update palette)
+            Draw-BlockArrow $g ($s * 0.50) ($s * 0.50) ($s * 0.72) ($s * 0.78) "down" (New-Color 255 96 220 126) (New-Color 255 20 150 62) (New-Color 255 12 96 38)
         }
         "commit" {
-            Draw-BlockArrow $g ($s * 0.50) ($s * 0.50) ($s * 0.74) ($s * 0.80) "up" (New-Color 255 255 118 96) (New-Color 255 198 34 24) (New-Color 255 128 18 12)
+            # Crisp cobalt blue up arrow (calm, modern VCS Commit palette)
+            Draw-BlockArrow $g ($s * 0.50) ($s * 0.50) ($s * 0.72) ($s * 0.78) "up" (New-Color 255 96 184 255) (New-Color 255 24 104 214) (New-Color 255 14 62 142)
         }
         "log" {
             Draw-Document $g ($s * 0.12) ($s * 0.08) ($s * 0.64) ($s * 0.80) $true
@@ -478,7 +480,7 @@ function Render-IconBitmap([string]$name, [int]$size) {
             Draw-Magnifier $g ($s * 0.62) ($s * 0.60) ($s * 0.18)
         }
         "shelve" {
-            # Cardboard shelf box + blue down arrow
+            # Cardboard shelf box + blue down arrow (put changes into shelf)
             $box = New-RoundedRectPath ($s * 0.10) ($s * 0.44) ($s * 0.80) ($s * 0.46) ($s * 0.06)
             $bb = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
                 [System.Drawing.PointF]::new($s * 0.10, $s * 0.44),
@@ -491,6 +493,65 @@ function Render-IconBitmap([string]$name, [int]$size) {
             $g.FillRectangle($slot, $s * 0.36, $s * 0.60, $s * 0.28, $s * 0.08)
             $bb.Dispose(); $bp.Dispose(); $slot.Dispose(); $box.Dispose()
             Draw-BlockArrow $g ($s * 0.50) ($s * 0.29) ($s * 0.46) ($s * 0.46) "down" (New-Color 255 88 180 255) (New-Color 255 20 96 196) (New-Color 255 14 58 124)
+        }
+        "unshelve" {
+            # Cardboard shelf box + emerald green up arrow (restore changes from shelf)
+            $box = New-RoundedRectPath ($s * 0.10) ($s * 0.44) ($s * 0.80) ($s * 0.46) ($s * 0.06)
+            $bb = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
+                [System.Drawing.PointF]::new($s * 0.10, $s * 0.44),
+                [System.Drawing.PointF]::new($s * 0.10, $s * 0.90),
+                (New-Color 255 242 204 134), (New-Color 255 198 144 68))
+            $bp = New-Object System.Drawing.Pen((New-Color 255 138 88 30), [Math]::Max(1.0, $s * 0.045))
+            $g.FillPath($bb, $box)
+            $g.DrawPath($bp, $box)
+            $slot = New-Object System.Drawing.SolidBrush((New-Color 255 148 96 36))
+            $g.FillRectangle($slot, $s * 0.36, $s * 0.60, $s * 0.28, $s * 0.08)
+            $bb.Dispose(); $bp.Dispose(); $slot.Dispose(); $box.Dispose()
+            Draw-BlockArrow $g ($s * 0.50) ($s * 0.29) ($s * 0.46) ($s * 0.46) "up" (New-Color 255 110 228 134) (New-Color 255 22 152 62) (New-Color 255 14 96 38)
+        }
+        "createpatch" {
+            # TortoiseSVN-inspired green criss-cross bandage patch icon
+            $state = $g.Save()
+            $g.TranslateTransform($s * 0.50, $s * 0.50)
+            foreach ($ang in @(45, -45)) {
+                $st2 = $g.Save()
+                $g.RotateTransform($ang)
+                $rect = New-RoundedRectPath (-$s * 0.44) (-$s * 0.16) ($s * 0.88) ($s * 0.32) ($s * 0.12)
+                $gb = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
+                    [System.Drawing.PointF]::new(0, -$s * 0.16),
+                    [System.Drawing.PointF]::new(0, $s * 0.16),
+                    (New-Color 255 128 232 134), (New-Color 255 34 168 62))
+                $gp = New-Object System.Drawing.Pen((New-Color 255 18 106 36), [Math]::Max(1.0, $s * 0.045))
+                $g.FillPath($gb, $rect)
+                $g.DrawPath($gp, $rect)
+                $pad = New-Object System.Drawing.SolidBrush((New-Color 255 216 250 220))
+                $g.FillRectangle($pad, -$s * 0.15, -$s * 0.10, $s * 0.30, $s * 0.20)
+                $gb.Dispose(); $gp.Dispose(); $pad.Dispose(); $rect.Dispose()
+                $g.Restore($st2)
+            }
+            $g.Restore($state)
+        }
+        "applypatch" {
+            # TortoiseSVN-inspired blue/indigo criss-cross bandage patch icon
+            $state = $g.Save()
+            $g.TranslateTransform($s * 0.50, $s * 0.50)
+            foreach ($ang in @(45, -45)) {
+                $st2 = $g.Save()
+                $g.RotateTransform($ang)
+                $rect = New-RoundedRectPath (-$s * 0.44) (-$s * 0.16) ($s * 0.88) ($s * 0.32) ($s * 0.12)
+                $gb = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
+                    [System.Drawing.PointF]::new(0, -$s * 0.16),
+                    [System.Drawing.PointF]::new(0, $s * 0.16),
+                    (New-Color 255 134 172 252), (New-Color 255 56 96 206))
+                $gp = New-Object System.Drawing.Pen((New-Color 255 28 54 134), [Math]::Max(1.0, $s * 0.045))
+                $g.FillPath($gb, $rect)
+                $g.DrawPath($gp, $rect)
+                $pad = New-Object System.Drawing.SolidBrush((New-Color 255 218 232 255))
+                $g.FillRectangle($pad, -$s * 0.15, -$s * 0.10, $s * 0.30, $s * 0.20)
+                $gb.Dispose(); $gp.Dispose(); $pad.Dispose(); $rect.Dispose()
+                $g.Restore($st2)
+            }
+            $g.Restore($state)
         }
         "graph" {
             # Revision graph connected nodes
@@ -622,7 +683,8 @@ function Save-Icns([string]$pngPath, [string]$icnsPath) {
 $allIcons = @(
     "app", "checkout", "update", "commit", "log", "repobrowser", "repostatus",
     "resolve", "revert", "cleanup", "lock", "unlock", "branch", "switch",
-    "merge", "properties", "blame", "shelve", "graph", "relocate", "monitor"
+    "merge", "properties", "blame", "shelve", "unshelve", "createpatch", "applypatch",
+    "graph", "relocate", "monitor"
 )
 
 foreach ($icon in $allIcons) {
@@ -637,7 +699,7 @@ Save-Icns $appPngPath (Join-Path $iconsDir "AppIcon.icns")
 
 # Render visual preview contact sheet on Windows Explorer light context-menu gray (#F2F2F2)
 $cols = 7
-$rows = 3
+$rows = 4
 $cellW = 110
 $cellH = 92
 $sheet = New-Object System.Drawing.Bitmap(($cols * $cellW), ($rows * $cellH), [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)

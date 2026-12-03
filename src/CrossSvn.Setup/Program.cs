@@ -578,7 +578,7 @@ internal static class SetupEngine
             // Always unregister HKLM COM overlay keys regardless of whether xsvn-daemon.exe still exists
             if (IsWindowsOverlayRegistered())
             {
-                Report(progress, 36, "正在移除系统文件状态角标扩展注册项...");
+                Report(progress, 36, "正在移除系统文件状态角标扩展并重启资源管理器...");
                 UninstallWindowsIconOverlays(daemonExePath, shellDllPath, fullDir);
             }
 
@@ -642,6 +642,7 @@ internal static class SetupEngine
         }
 
         NotifyShellChanged();
+        RefreshWindowsIconCache();
         Report(progress, 100, "卸载已完成！");
     }
 
@@ -899,6 +900,20 @@ internal static class SetupEngine
         try { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero); } catch { }
     }
 
+    private static void RefreshWindowsIconCache()
+    {
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo("ie4uinit.exe", "-show")
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false
+            });
+            proc?.WaitForExit(3000);
+        }
+        catch { }
+    }
+
     private static bool IsCurrentProcessAdmin()
     {
         try
@@ -996,7 +1011,7 @@ internal static class SetupEngine
             bool elevated = IsCurrentProcessAdmin();
             if (File.Exists(daemonExePath))
             {
-                var args = $"--uninstall-overlays \"{targetDir}\"";
+                var args = $"--uninstall-overlays \"{targetDir}\" --restart-explorer";
                 if (elevated)
                 {
                     RunProcessSilent(daemonExePath, args);
@@ -1015,19 +1030,20 @@ internal static class SetupEngine
 
             if (File.Exists(shellDllPath))
             {
-                var regArgs = $"/u /s \"{shellDllPath}\"";
+                var cmdArgs = $"/c regsvr32.exe /u /s \"{shellDllPath}\" & taskkill /f /im explorer.exe >nul 2>&1 & start \"\" explorer.exe";
                 if (elevated)
                 {
-                    RunProcessSilent("regsvr32.exe", regArgs);
+                    RunProcessSilent("cmd.exe", cmdArgs);
                 }
                 else
                 {
-                    using var proc = Process.Start(new ProcessStartInfo("regsvr32.exe", regArgs)
+                    using var proc = Process.Start(new ProcessStartInfo("cmd.exe", cmdArgs)
                     {
                         UseShellExecute = true,
-                        Verb = "runas"
+                        Verb = "runas",
+                        WindowStyle = ProcessWindowStyle.Hidden
                     });
-                    proc?.WaitForExit(12000);
+                    proc?.WaitForExit(15000);
                 }
                 return;
             }
@@ -1054,6 +1070,9 @@ internal static class SetupEngine
                 regParts.Add($"reg delete \"HKLM\\Software\\Classes\\CLSID\\{{9B4F25E1-7C14-4C93-95D0-2E68F3C8A20{i}}}\" /f >nul 2>&1");
             }
             regParts.Add("reg delete \"HKLM\\Software\\Classes\\CLSID\\{9B4F25E1-7C14-4C93-95D0-2E68F3C8A210}\" /f >nul 2>&1");
+            regParts.Add("reg delete \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Approved\" /v \"{9B4F25E1-7C14-4C93-95D0-2E68F3C8A210}\" /f >nul 2>&1");
+            regParts.Add("taskkill /f /im explorer.exe >nul 2>&1");
+            regParts.Add("start \"\" explorer.exe");
             var regCleanupCmd = "/c " + string.Join(" & ", regParts);
             if (elevated)
             {
@@ -1067,7 +1086,7 @@ internal static class SetupEngine
                     Verb = "runas",
                     WindowStyle = ProcessWindowStyle.Hidden
                 });
-                proc?.WaitForExit(12000);
+                proc?.WaitForExit(15000);
             }
         }
         catch { }
@@ -1133,16 +1152,23 @@ internal static class SetupEngine
                             continue;
 
                         matchingExplorerPids.Add(p.Id);
-                        long ft = p.StartTime.ToFileTimeUtc();
-                        rmProcs.Add(new RM_UNIQUE_PROCESS
+                        try
                         {
-                            dwProcessId = p.Id,
-                            ProcessStartTime = new System.Runtime.InteropServices.ComTypes.FILETIME
+                            long ft = p.StartTime.ToFileTimeUtc();
+                            rmProcs.Add(new RM_UNIQUE_PROCESS
                             {
-                                dwLowDateTime = unchecked((int)(ft & 0xFFFFFFFFL)),
-                                dwHighDateTime = unchecked((int)((ft >> 32) & 0xFFFFFFFFL))
-                            }
-                        });
+                                dwProcessId = p.Id,
+                                ProcessStartTime = new System.Runtime.InteropServices.ComTypes.FILETIME
+                                {
+                                    dwLowDateTime = unchecked((int)(ft & 0xFFFFFFFFL)),
+                                    dwHighDateTime = unchecked((int)((ft >> 32) & 0xFFFFFFFFL))
+                                }
+                            });
+                        }
+                        catch
+                        {
+                            // Elevated explorer.exe throws Access Denied on StartTime when uninstaller is non-elevated
+                        }
                     }
                     catch { }
                 }
@@ -1161,21 +1187,37 @@ internal static class SetupEngine
                         explorerStopped = true;
                     }
                 }
+            }
 
-                // Fallback if Restart Manager could not shut down matching explorer.exe
-                if (!explorerStopped)
+            // Fallback if Restart Manager could not shut down matching explorer.exe (including elevated Explorer)
+            if (!explorerStopped && matchingExplorerPids.Count > 0)
+            {
+                foreach (int pid in matchingExplorerPids)
                 {
-                    foreach (int pid in matchingExplorerPids)
+                    try
                     {
-                        try
-                        {
-                            using var p = Process.GetProcessById(pid);
-                            p.Kill();
-                            p.WaitForExit(3000);
-                            explorerStopped = true;
-                        }
-                        catch { }
+                        using var p = Process.GetProcessById(pid);
+                        p.Kill();
+                        p.WaitForExit(3000);
+                        explorerStopped = true;
                     }
+                    catch { }
+                }
+
+                if (!explorerStopped && !IsCurrentProcessAdmin())
+                {
+                    try
+                    {
+                        using var proc = Process.Start(new ProcessStartInfo("taskkill.exe", "/f /im explorer.exe")
+                        {
+                            UseShellExecute = true,
+                            Verb = "runas",
+                            WindowStyle = ProcessWindowStyle.Hidden
+                        });
+                        proc?.WaitForExit(8000);
+                        explorerStopped = Process.GetProcessesByName("explorer").Length == 0;
+                    }
+                    catch { }
                 }
             }
 

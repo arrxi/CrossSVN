@@ -414,7 +414,7 @@ try {
 
         $installBat = "@echo off`r`nchcp 65001 >nul`r`n`"%~dp0xsvn-daemon.exe`" --install-menu `"%~dp0CrossSVN.exe`"`r`npause`r`n"
         $overlayBat = "@echo off`r`nchcp 65001 >nul`r`npowershell -NoProfile -ExecutionPolicy Bypass -Command `"Start-Process -FilePath '%~dp0xsvn-daemon.exe' -ArgumentList '--install-overlays','%~dp0.','--restart-explorer' -Verb RunAs -Wait`"`r`n`"%~dp0xsvn-daemon.exe`" --background`r`necho 已完成资源管理器 SVN 状态角标注册并重启 Explorer！`r`npause`r`n"
-        $uninstallBat = "@echo off`r`nchcp 65001 >nul`r`n`"%~dp0xsvn-daemon.exe`" --uninstall-menu`r`npowershell -NoProfile -ExecutionPolicy Bypass -Command `"Start-Process -FilePath '%~dp0xsvn-daemon.exe' -ArgumentList '--uninstall-overlays','%~dp0.' -Verb RunAs -Wait`"`r`npause`r`n"
+        $uninstallBat = "@echo off`r`nchcp 65001 >nul`r`n`"%~dp0xsvn-daemon.exe`" --uninstall-menu`r`npowershell -NoProfile -ExecutionPolicy Bypass -Command `"Start-Process -FilePath '%~dp0xsvn-daemon.exe' -ArgumentList '--uninstall-overlays','%~dp0.','--restart-explorer' -Verb RunAs -Wait`"`r`npause`r`n"
         $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
         [System.IO.File]::WriteAllText((Join-Path $stageDir "安装右键菜单.bat"), $installBat, $utf8NoBom)
         [System.IO.File]::WriteAllText((Join-Path $stageDir "启用状态角标(管理员).bat"), $overlayBat, $utf8NoBom)

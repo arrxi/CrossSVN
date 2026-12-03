@@ -71,9 +71,9 @@ public static class ShellIntegrationInstaller
         new("15_props", "SVN 属性与元数据检视器 (Properties)...", "SVN 屬性與中繼資料檢視器 (Properties)...", "SVN Properties...", "properties", "properties.ico"),
         new("16_blame", "SVN 代码逐行溯源 (Blame)...", "SVN 程式碼逐行溯源 (Blame)...", "SVN Blame...", "blame", "blame.ico"),
         new("17_shelve", "SVN 搁置 (Shelve)...", "SVN 擱置 (Shelve)...", "SVN Shelve...", "shelve", "shelve.ico"),
-        new("17a_unshelve", "SVN 取消搁置 (Unshelve)...", "SVN 取消擱置 (Unshelve)...", "SVN Unshelve...", "unshelve", "shelve.ico"),
-        new("17b_createpatch", "SVN 创建补丁 (Create Patch)...", "SVN 建立修補檔 (Create Patch)...", "SVN Create Patch...", "createpatch", "shelve.ico"),
-        new("17c_applypatch", "SVN 应用补丁 (Apply Patch)...", "SVN 套用修補檔 (Apply Patch)...", "SVN Apply Patch...", "applypatch", "shelve.ico"),
+        new("17a_unshelve", "SVN 取消搁置 (Unshelve)...", "SVN 取消擱置 (Unshelve)...", "SVN Unshelve...", "unshelve", "unshelve.ico"),
+        new("17b_createpatch", "SVN 创建补丁 (Create Patch)...", "SVN 建立修補檔 (Create Patch)...", "SVN Create Patch...", "createpatch", "createpatch.ico"),
+        new("17c_applypatch", "SVN 应用补丁 (Apply Patch)...", "SVN 套用修補檔 (Apply Patch)...", "SVN Apply Patch...", "applypatch", "applypatch.ico"),
         new("18_compare", "SVN 对比版本与增量包 (Compare)...", "SVN 對比版本與增量包 (Compare)...", "SVN Compare Revisions...", "comparerevisions", "repostatus.ico"),
         new("19_graph", "SVN 分支演进图谱与统计 (Revision Graph)...", "SVN 分支演進圖譜與統計 (Revision Graph)...", "SVN Revision Graph...", "revisiongraph", "graph.ico"),
         new("20_maint", "SVN 重定位与导入导出 (Maintenance)...", "SVN 重新定位與匯入匯出 (Maintenance)...", "SVN Relocate & Admin...", "maintenance", "relocate.ico"),
@@ -996,7 +996,20 @@ public static class ShellIntegrationInstaller
                     catch { }
                 }
             }
+            Thread.Sleep(350);
             Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true });
+            Thread.Sleep(800);
+            try { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } catch { }
+            try
+            {
+                using var ie4 = Process.Start(new ProcessStartInfo("ie4uinit.exe", "-show")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                ie4?.WaitForExit(3000);
+            }
+            catch { }
         }
         catch
         {
