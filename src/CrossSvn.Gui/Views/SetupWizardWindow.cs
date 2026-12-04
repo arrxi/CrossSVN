@@ -436,11 +436,22 @@ public sealed class SetupWizardWindow : Window
                     ? Path.Combine(fullTarget, "Contents", "MacOS", "uninstall-crosssvn")
                     : Path.Combine(fullTarget, "uninstall-crosssvn");
 
+                string linuxBridgeHint = string.Empty;
+                if (!_isMac && optFileMgr)
+                {
+                    var linuxEnv = ShellIntegrationInstaller.InspectLinuxOverlayEnvironment();
+                    if (linuxEnv.HasAnyMissingBridge)
+                    {
+                        linuxBridgeHint = $"• 启用实时状态角标：可在软件「环境自检」页一键授权安装，或终端执行：\n  {linuxEnv.BuildSudoInstallCommand()}\n";
+                    }
+                }
+
                 _finishSummary.Text =
                     $"安装位置：{fullTarget}\n\n" +
                     (_isMac
                         ? "• 现在可在「应用程序」启动 CrossSVN，或在访达右键「服务 (Services)」中使用 SVN 菜单；\n"
                         : "• 现在可在系统应用菜单启动 CrossSVN，或在文件管理器右键菜单中使用 SVN 功能；\n") +
+                    linuxBridgeHint +
                     $"• 如需卸载，可随时运行：{uninsCmd}";
 
                 _btnPrimary.Content = "完成";

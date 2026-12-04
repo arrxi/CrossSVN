@@ -681,7 +681,10 @@ if [ "$NO_PATH" -eq 0 ]; then
 fi
 
 if ! command -v svn >/dev/null 2>&1; then
-    echo "提示: 未检测到系统 svn 命令，建议执行: sudo apt install subversion (或 dnf/pacman)"
+    echo "提示: 未检测到系统 svn 命令，建议执行: sudo apt update && sudo apt install -y subversion (或 dnf/pacman)"
+fi
+if command -v nautilus >/dev/null 2>&1 && ! ls /usr/lib/*/nautilus/extensions-*/libnautilus-python.so /usr/lib*/nautilus/extensions-*/libnautilus-python.so >/dev/null 2>&1; then
+    echo "提示: 如需在 GNOME Files (Nautilus) 显示实时 SVN 状态角标，请执行: sudo apt update && sudo apt install -y python3-nautilus && nautilus -q"
 fi
 echo "✓ CrossSVN v$APP_VERSION 安装完成！运行 CrossSVN 启动，或运行 crosssvn-uninstall 卸载。"
 exit 0
@@ -719,10 +722,10 @@ Section: vcs
 Priority: optional
 Architecture: amd64
 Installed-Size: $installedKb
-Recommends: subversion
-Suggests: nemo-python, python3-nautilus
+Recommends: subversion, python3-nautilus
+Suggests: nemo-python
 Maintainer: CrossSVN <noreply@crosssvn.io>
-Homepage: https://github.com/arrxi/xsvn-gui
+Homepage: https://github.com/arrxi/CrossSVN
 Description: Cross-Platform Graphical SVN Client (TortoiseSVN alternative)
  Self-contained graphical Subversion client built with .NET 8 and Avalonia UI,
  featuring built-in 3-way merge, image/spreadsheet diff, and file manager menus.
@@ -893,16 +896,17 @@ try {
         & $DotnetBin publish "src/CrossSvn.SubWcRev/CrossSvn.SubWcRev.csproj" -c $Configuration -r $rid --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $stageDir
         if ($LASTEXITCODE -ne 0) { throw "dotnet publish SubWcRev failed for $rid" }
         Copy-Item -Force $AppPng (Join-Path $stageDir "app.png")
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
         $nautilusPySrc = Join-Path $RepoRoot "native/linux/crosssvn_nautilus.py"
         if (Test-Path -LiteralPath $nautilusPySrc) {
-            Copy-Item -Force -LiteralPath $nautilusPySrc (Join-Path $stageDir "crosssvn_nautilus.py")
+            $pyText = ([System.IO.File]::ReadAllText($nautilusPySrc, [System.Text.Encoding]::UTF8)) -replace "`r`n", "`n"
+            [System.IO.File]::WriteAllText((Join-Path $stageDir "crosssvn_nautilus.py"), $pyText, $utf8NoBom)
         }
         $nemoPySrc = Join-Path $RepoRoot "native/linux/crosssvn_nemo.py"
         if (Test-Path -LiteralPath $nemoPySrc) {
-            Copy-Item -Force -LiteralPath $nemoPySrc (Join-Path $stageDir "crosssvn_nemo.py")
+            $pyText = ([System.IO.File]::ReadAllText($nemoPySrc, [System.Text.Encoding]::UTF8)) -replace "`r`n", "`n"
+            [System.IO.File]::WriteAllText((Join-Path $stageDir "crosssvn_nemo.py"), $pyText, $utf8NoBom)
         }
-
-        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
         $linuxInstallSh = @'
 #!/usr/bin/env bash
 set -e

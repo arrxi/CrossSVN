@@ -1222,6 +1222,61 @@ public sealed class CrossSvnEndToEndTests : IDisposable
         Assert.Equal("ADDED", resp.Badges[addedFile]);
     }
 
+    [Fact]
+    public void LinuxOverlayEnvironment_DetectsBridgeSoAndBuildsTailoredSudoCommands()
+    {
+        // Ubuntu 26.04 GNOME Desktop (Nautilus installed, Nemo not installed, python3-nautilus missing)
+        var ubuntuGnomeMissing = new LinuxOverlayEnvironmentReport(
+            HasNautilus: true,
+            HasNemo: false,
+            HasNautilusScript: true,
+            HasNemoScript: true,
+            HasNautilusPythonBridge: false,
+            HasNemoPythonBridge: false,
+            PackageManager: "apt");
+
+        Assert.True(ubuntuGnomeMissing.HasAnyMissingBridge);
+        Assert.False(ubuntuGnomeMissing.IsEffectiveOverlayReady);
+        Assert.Equal(
+            "sudo apt update && sudo apt install -y python3-nautilus && nautilus -q",
+            ubuntuGnomeMissing.BuildSudoInstallCommand());
+        Assert.Equal(
+            "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3-nautilus",
+            ubuntuGnomeMissing.BuildElevatedInstallShellScript());
+
+        // Cinnamon / Linux Mint (Nemo installed, nemo-python missing)
+        var mintCinnamonMissing = new LinuxOverlayEnvironmentReport(
+            HasNautilus: false,
+            HasNemo: true,
+            HasNautilusScript: true,
+            HasNemoScript: true,
+            HasNautilusPythonBridge: false,
+            HasNemoPythonBridge: false,
+            PackageManager: "apt");
+
+        Assert.Equal(
+            "sudo apt update && sudo apt install -y nemo-python && nemo -q",
+            mintCinnamonMissing.BuildSudoInstallCommand());
+
+        // Verify multiarch libnautilus-python.so scanning (e.g. /usr/lib/x86_64-linux-gnu/nautilus/extensions-4/libnautilus-python.so)
+        var fakeHome = Path.Combine(_tempRoot, "fake_ubuntu2604_home");
+        var fakeLibRoot = Path.Combine(_tempRoot, "fake_usr_lib");
+        var nautPyDir = Path.Combine(fakeHome, ".local", "share", "nautilus-python", "extensions");
+        Directory.CreateDirectory(nautPyDir);
+        File.WriteAllText(Path.Combine(nautPyDir, "crosssvn_nautilus.py"), "# stub\n");
+
+        var envBeforeSo = ShellIntegrationInstaller.InspectLinuxOverlayEnvironment(fakeHome, [fakeLibRoot]);
+        Assert.True(envBeforeSo.HasNautilusScript);
+        Assert.False(envBeforeSo.HasNautilusPythonBridge);
+
+        var multiarchExtDir = Path.Combine(fakeLibRoot, "x86_64-linux-gnu", "nautilus", "extensions-4");
+        Directory.CreateDirectory(multiarchExtDir);
+        File.WriteAllBytes(Path.Combine(multiarchExtDir, "libnautilus-python.so"), [0x7F, (byte)'E', (byte)'L', (byte)'F']);
+
+        var envAfterSo = ShellIntegrationInstaller.InspectLinuxOverlayEnvironment(fakeHome, [fakeLibRoot]);
+        Assert.True(envAfterSo.HasNautilusPythonBridge);
+    }
+
     private sealed class SyncProgress(Action<SvnProgressEvent> onReport) : IProgress<SvnProgressEvent>
     {
         public void Report(SvnProgressEvent value) => onReport(value);

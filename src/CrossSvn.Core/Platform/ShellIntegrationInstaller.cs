@@ -24,6 +24,93 @@ public sealed record WindowsOverlayEnvironmentReport(
     public bool ExceedsWindowsSlotLimit => TotalSlotCount > WindowsMaxActiveOverlaySlots;
 }
 
+public sealed record LinuxOverlayEnvironmentReport(
+    bool HasNautilus,
+    bool HasNemo,
+    bool HasNautilusScript,
+    bool HasNemoScript,
+    bool HasNautilusPythonBridge,
+    bool HasNemoPythonBridge,
+    string PackageManager)
+{
+    public bool NeedsNautilusBridge => HasNautilus && !HasNautilusPythonBridge;
+    public bool NeedsNemoBridge => HasNemo && !HasNemoPythonBridge;
+    public bool HasAnyMissingBridge => NeedsNautilusBridge || NeedsNemoBridge;
+
+    public bool IsEffectiveOverlayReady =>
+        (HasNautilus && HasNautilusScript && HasNautilusPythonBridge) ||
+        (HasNemo && HasNemoScript && HasNemoPythonBridge) ||
+        (!HasNautilus && !HasNemo && (HasNautilusScript || HasNemoScript));
+
+    public string BuildSudoInstallCommand()
+    {
+        bool needNaut = NeedsNautilusBridge || (!HasNautilus && !HasNemo && !HasNautilusPythonBridge);
+        bool needNemo = NeedsNemoBridge;
+        if (!needNaut && !needNemo)
+            return string.Empty;
+
+        var pkgs = GetMissingPackageNames(needNaut, needNemo);
+        string pkgArgs = string.Join(" ", pkgs);
+        string installPart = PackageManager switch
+        {
+            "dnf" => $"sudo dnf install -y {pkgArgs}",
+            "pacman" => $"sudo pacman -Sy --noconfirm {pkgArgs}",
+            "zypper" => $"sudo zypper install -y {pkgArgs}",
+            _ => $"sudo apt update && sudo apt install -y {pkgArgs}"
+        };
+
+        var reloadParts = new List<string>();
+        if (needNaut && HasNautilus) reloadParts.Add("nautilus -q");
+        if (needNemo && HasNemo) reloadParts.Add("nemo -q");
+        return reloadParts.Count > 0
+            ? $"{installPart} && {string.Join(" && ", reloadParts)}"
+            : installPart;
+    }
+
+    public string BuildElevatedInstallShellScript()
+    {
+        bool needNaut = NeedsNautilusBridge || (!HasNautilus && !HasNemo && !HasNautilusPythonBridge);
+        bool needNemo = NeedsNemoBridge;
+        if (!needNaut && !needNemo)
+            return string.Empty;
+
+        var pkgs = GetMissingPackageNames(needNaut, needNemo);
+        string pkgArgs = string.Join(" ", pkgs);
+        return PackageManager switch
+        {
+            "dnf" => $"dnf install -y {pkgArgs}",
+            "pacman" => $"pacman -Sy --noconfirm {pkgArgs}",
+            "zypper" => $"zypper install -y {pkgArgs}",
+            _ => $"apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y {pkgArgs}"
+        };
+    }
+
+    private List<string> GetMissingPackageNames(bool needNaut, bool needNemo)
+    {
+        var pkgs = new List<string>(2);
+        switch (PackageManager)
+        {
+            case "dnf":
+                if (needNaut) pkgs.Add("nautilus-python");
+                if (needNemo) pkgs.Add("nemo-python");
+                break;
+            case "pacman":
+                if (needNaut) pkgs.Add("python-nautilus");
+                if (needNemo) pkgs.Add("nemo-python");
+                break;
+            case "zypper":
+                if (needNaut) pkgs.Add("python3-nautilus");
+                if (needNemo) pkgs.Add("python3-nemo");
+                break;
+            default:
+                if (needNaut) pkgs.Add("python3-nautilus");
+                if (needNemo) pkgs.Add("nemo-python");
+                break;
+        }
+        return pkgs;
+    }
+}
+
 /// <summary>
 /// User-space context menu registrar for Windows Explorer (HKCU top-level Checkout + ExtendedSubCommandsKey cascading menu)
 /// and macOS Finder Quick Actions (`~/Library/Services/*.workflow` + `NSServices`) (FR-01-04, FR-09-01).
@@ -457,10 +544,36 @@ public static class ShellIntegrationInstaller
             return false;
         }
 
-        return File.Exists(Path.Combine(home, ".local", "share", "nautilus-python", "extensions", "crosssvn_nautilus.py")) ||
-               File.Exists("/usr/share/nautilus-python/extensions/crosssvn_nautilus.py") ||
-               File.Exists(Path.Combine(home, ".local", "share", "nemo-python", "extensions", "crosssvn_nemo.py")) ||
-               File.Exists("/usr/share/nemo-python/extensions/crosssvn_nemo.py");
+        return InspectLinuxOverlayEnvironment().IsEffectiveOverlayReady;
+    }
+
+    public static LinuxOverlayEnvironmentReport InspectLinuxOverlayEnvironment(string? overrideHomeDir = null, IReadOnlyList<string>? overrideLibRoots = null)
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && overrideHomeDir is null && overrideLibRoots is null)
+            return new LinuxOverlayEnvironmentReport(false, false, false, false, false, false, "apt");
+
+        var home = overrideHomeDir ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        bool hasNautScript = File.Exists(Path.Combine(home, ".local", "share", "nautilus-python", "extensions", "crosssvn_nautilus.py")) ||
+                             File.Exists("/usr/share/nautilus-python/extensions/crosssvn_nautilus.py");
+        bool hasNemoScript = File.Exists(Path.Combine(home, ".local", "share", "nemo-python", "extensions", "crosssvn_nemo.py")) ||
+                             File.Exists("/usr/share/nemo-python/extensions/crosssvn_nemo.py");
+
+        bool hasNautilus = IsUnixExecutableInPath("nautilus");
+        bool hasNemo = IsUnixExecutableInPath("nemo");
+
+        bool hasNautBridge = HasLinuxFileManagerPythonBridge("nautilus", "libnautilus-python.so", overrideLibRoots);
+        bool hasNemoBridge = HasLinuxFileManagerPythonBridge("nemo", "libnemo-python.so", overrideLibRoots);
+
+        string pkgMgr = DetectLinuxPackageManager();
+
+        return new LinuxOverlayEnvironmentReport(
+            HasNautilus: hasNautilus,
+            HasNemo: hasNemo,
+            HasNautilusScript: hasNautScript,
+            HasNemoScript: hasNemoScript,
+            HasNautilusPythonBridge: hasNautBridge,
+            HasNemoPythonBridge: hasNemoBridge,
+            PackageManager: pkgMgr);
     }
 
     public static async Task<bool> IsDaemonRespondingAsync()
@@ -725,7 +838,25 @@ public static class ShellIntegrationInstaller
         ConfigureDaemonAutostart(baseDir, enable: true);
         if (startDaemon)
             EnsureBackgroundDaemonRunning(baseDir);
-        return "已部署 Linux Nautilus / Nemo 状态角标插件并配置后台守护进程！（若尚未安装桥接库，Nautilus 请执行 apt install python3-nautilus，Nemo 请安装 nemo-python 后重启文件管理器刷新）";
+
+        var linuxEnv = InspectLinuxOverlayEnvironment();
+        bool installedBridgeNow = false;
+        if (linuxEnv.HasAnyMissingBridge && allowElevationPrompt)
+        {
+            installedBridgeNow = TryInstallLinuxPythonBridgesElevated(linuxEnv);
+            linuxEnv = InspectLinuxOverlayEnvironment();
+        }
+
+        if (restartExplorer || installedBridgeNow)
+            ReloadLinuxFileManagersGracefully(linuxEnv);
+
+        if (!linuxEnv.HasAnyMissingBridge)
+        {
+            return "已成功启用 Linux 文件管理器状态角标扩展并启动后台缓存守护进程！（打开受控工作副本目录即可查看实时 SVN 状态角标）";
+        }
+
+        var sudoCmd = linuxEnv.BuildSudoInstallCommand();
+        return $"已部署 Linux 状态角标插件并启动后台守护进程！\n\n检测到系统尚未安装文件管理器 Python 桥接库，请在终端执行以下命令完成安装（需 sudo 管理员权限）：\n{sudoCmd}";
     }
 
     public static string UninstallIconOverlays(
@@ -938,6 +1069,166 @@ public static class ShellIntegrationInstaller
     {
         InstallSingleLinuxPythonExtension(baseDir, "crosssvn_nautilus.py", "nautilus-python");
         InstallSingleLinuxPythonExtension(baseDir, "crosssvn_nemo.py", "nemo-python");
+    }
+
+    private static bool HasLinuxFileManagerPythonBridge(string fmSubDirName, string bridgeSoFileName, IReadOnlyList<string>? overrideLibRoots = null)
+    {
+        var libRoots = overrideLibRoots ?? ["/usr/lib", "/usr/lib64", "/usr/local/lib", "/lib"];
+        foreach (var root in libRoots)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+                continue;
+
+            if (ProbeExtensionDirsUnder(Path.Combine(root, fmSubDirName), bridgeSoFileName))
+                return true;
+
+            try
+            {
+                foreach (var archDir in Directory.EnumerateDirectories(root))
+                {
+                    if (ProbeExtensionDirsUnder(Path.Combine(archDir, fmSubDirName), bridgeSoFileName))
+                        return true;
+                }
+            }
+            catch
+            {
+            }
+        }
+        return false;
+
+        static bool ProbeExtensionDirsUnder(string fmRootDir, string soName)
+        {
+            if (!Directory.Exists(fmRootDir))
+                return false;
+            try
+            {
+                foreach (var extDir in Directory.EnumerateDirectories(fmRootDir, "extensions*"))
+                {
+                    if (File.Exists(Path.Combine(extDir, soName)))
+                        return true;
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+    }
+
+    private static bool IsUnixExecutableInPath(string binaryName)
+    {
+        foreach (var stdDir in new[] { "/usr/bin", "/usr/local/bin", "/bin" })
+        {
+            if (File.Exists(Path.Combine(stdDir, binaryName)))
+                return true;
+        }
+
+        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        foreach (var dir in pathEnv.Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            try
+            {
+                if (File.Exists(Path.Combine(dir, binaryName)))
+                    return true;
+            }
+            catch { }
+        }
+        return false;
+    }
+
+    private static string DetectLinuxPackageManager()
+    {
+        if (IsUnixExecutableInPath("apt-get") || IsUnixExecutableInPath("apt")) return "apt";
+        if (IsUnixExecutableInPath("dnf")) return "dnf";
+        if (IsUnixExecutableInPath("pacman")) return "pacman";
+        if (IsUnixExecutableInPath("zypper")) return "zypper";
+        return "apt";
+    }
+
+    private static bool TryInstallLinuxPythonBridgesElevated(LinuxOverlayEnvironmentReport env)
+    {
+        var installScript = env.BuildElevatedInstallShellScript();
+        if (string.IsNullOrWhiteSpace(installScript))
+            return false;
+
+        try
+        {
+            ProcessStartInfo psi;
+            if (IsCurrentProcessElevated())
+            {
+                psi = new ProcessStartInfo("/bin/sh")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                psi.ArgumentList.Add("-c");
+                psi.ArgumentList.Add(installScript);
+            }
+            else
+            {
+                bool hasDisplay = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY")) ||
+                                  !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
+                if (!hasDisplay || !IsUnixExecutableInPath("pkexec"))
+                    return false;
+
+                psi = new ProcessStartInfo("pkexec")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                psi.ArgumentList.Add("/bin/sh");
+                psi.ArgumentList.Add("-c");
+                psi.ArgumentList.Add(installScript);
+            }
+
+            using var proc = Process.Start(psi);
+            if (proc is null)
+                return false;
+            proc.WaitForExit(180_000);
+            return proc.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void ReloadLinuxFileManagersGracefully(LinuxOverlayEnvironmentReport env)
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            return;
+
+        if (env.HasNautilus && env.HasNautilusPythonBridge)
+        {
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo("nautilus", "-q")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                });
+                p?.WaitForExit(3000);
+            }
+            catch { }
+        }
+
+        if (env.HasNemo && env.HasNemoPythonBridge)
+        {
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo("nemo", "-q")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                });
+                p?.WaitForExit(3000);
+            }
+            catch { }
+        }
     }
 
     private static void InstallSingleLinuxPythonExtension(string baseDir, string scriptFileName, string extensionHostDirName)

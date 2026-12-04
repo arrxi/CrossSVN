@@ -968,6 +968,14 @@ public sealed class ControlCenterWindow : Window
         var overlayLine = overlayInstalled
             ? "✅ 文件状态角标扩展 (Shell Overlay): 已注册激活（受控文件夹与文件自动显示绿勾/红叹号等 6 级状态角标）"
             : "⚠️ 文件状态角标扩展 (Shell Overlay): 尚未启用（点击下方「一键启用文件状态角标」即可激活）";
+        if (OperatingSystem.IsLinux())
+        {
+            var linuxEnv = ShellIntegrationInstaller.InspectLinuxOverlayEnvironment();
+            if (linuxEnv.HasAnyMissingBridge)
+            {
+                overlayLine = $"⚠️ 文件状态角标扩展 (Shell Overlay): 缺少文件管理器 Python 桥接库（点击下方「一键启用文件管理器状态角标与后台守护」可自动授权安装，或执行：{linuxEnv.BuildSudoInstallCommand()}）";
+            }
+        }
         var daemonLine = daemonAlive
             ? "✅ 状态缓存守护进程 (xsvn-daemon): 正在后台实时监听中"
             : "ℹ️ 状态缓存守护进程 (xsvn-daemon): 待唤醒（进入受控目录或启用角标后将自动常驻后台）";
@@ -984,6 +992,12 @@ public sealed class ControlCenterWindow : Window
                 $"🤝 TortoiseSVN 协同模式: 已检测到 TortoiseSVN 角标（系统共 {winOverlayEnv.TotalSlotCount}/15 槽位），当前由 TortoiseSVN 负责资源管理器图标角标，CrossSVN 右键菜单与主程序可无冲突并用。\n";
         }
 
+        string platformTip = OperatingSystem.IsMacOS()
+            ? "ℹ️ macOS 访达集成提示: 请确认已在「系统设置 -> 通用 -> 登录项与扩展 -> 访达扩展」中启用 CrossSVN Finder Sync 扩展。"
+            : OperatingSystem.IsLinux()
+                ? "ℹ️ Linux 文件管理器提示: 右键菜单支持免 root 一键挂载；GNOME Files (Nautilus) / Cinnamon Nemo 状态角标通过 python3-nautilus / nemo-python 桥接库实时渲染。"
+                : "ℹ️ 系统文件管理器提示: 右键菜单支持免管理员一键挂载；状态角标需管理员授权写入系统 ShellIconOverlayIdentifiers。";
+
         _onboardingReport.Text =
             $"✅ 操作系统平台: {osDesc} ({RuntimeInformation.ProcessArchitecture})\n" +
             $"✅ SVN 命令行内核版本: Subversion {ver}（UTF-8 NFC 自动归一化护航已激活）\n" +
@@ -992,9 +1006,7 @@ public sealed class ControlCenterWindow : Window
             $"{daemonLine}\n" +
             $"✅ Safe Revert 安全废纸篓备份目录: {trashDir}\n" +
             $"✅ CLI 弹窗唤醒与构建注入工具已就绪: `CrossSVN --command <cmd>` + `xsubwcrev <WC> <Src> <Dst>`\n" +
-            (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
-                ? "ℹ️ macOS 访达集成提示: 请确认已在「系统设置 -> 通用 -> 登录项与扩展 -> 访达扩展」中启用 CrossSVN Finder Sync 扩展。"
-                : "ℹ️ 系统文件管理器提示: 右键菜单支持免管理员一键挂载；状态角标需管理员授权写入系统 ShellIconOverlayIdentifiers。");
+            platformTip;
     }
 
     private void ReloadWorkingCopyList()

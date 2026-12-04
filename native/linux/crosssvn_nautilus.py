@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-CrossSVN GNOME Nautilus / Nemo / Caja Shell Extension (NFR #1 Zero-Blocking <= 20ms IPC).
-Installed to: ~/.local/share/nautilus-python/extensions/crosssvn_nautilus.py
-Requires: python3-nautilus (apt install python3-nautilus / dnf install nautilus-python)
+CrossSVN GNOME Nautilus Shell Extension (NFR #1 Zero-Blocking <= 20ms IPC).
+Installed to:
+  - ~/.local/share/nautilus-python/extensions/crosssvn_nautilus.py
+  - /usr/share/nautilus-python/extensions/crosssvn_nautilus.py
+Requires: python3-nautilus (sudo apt update && sudo apt install -y python3-nautilus / sudo dnf install -y nautilus-python)
+Compatible with Nautilus 4.1 (GNOME 49/50, Ubuntu 25.10/26.04+), Nautilus 4.0 (Ubuntu 24.04), and Nautilus 3.0.
 """
 
 import json
@@ -13,6 +16,17 @@ import socket
 import subprocess
 import time
 from urllib.parse import unquote, urlparse
+
+import gi
+
+if gi.get_required_version("Nautilus") is None:
+    for _naut_ver in ("4.1", "4.0", "3.0"):
+        try:
+            gi.require_version("Nautilus", _naut_ver)
+            break
+        except ValueError:
+            continue
+
 from gi.repository import GLib, GObject, Nautilus
 
 DEFAULT_SOCK = os.path.join(os.path.expanduser("~"), ".crosssvn", "ipc.sock")
@@ -34,20 +48,57 @@ MENU_ACTIONS = [
     ("add", "SVN 添加 (Add)"),
     ("undoadd", "SVN 撤销添加 (Undo Add)"),
     ("ignore", "加入忽略列表 (Ignore)..."),
-    ("diff", "SVN 对比差异 (Diff)..."),
-    ("shelve", "SVN 搁置与补丁 (Shelve/Patch)..."),
+    ("diff", "SVN 对比差异 (Diff — 多选两文件可直接互比)..."),
+    ("selectdiffleft", "设为左侧对比文件 (Select Left for Diff)"),
+    ("diffwithleft", "与已选左侧文件对比 (Compare with Left)..."),
     ("log", "SVN 查看日志 (Show Log)..."),
-    ("revisiongraph", "SVN 分支图谱与统计 (Revision Graph)..."),
     ("repobrowser", "SVN 版本浏览器 (Repo-Browser)..."),
+    ("repostatus", "SVN 检查修改 (Check Modifications)..."),
     ("resolve", "SVN 解决冲突 (Resolve)..."),
     ("revert", "SVN 安全还原 (Revert)..."),
     ("cleanup", "SVN 深度清理 (Clean up)..."),
+    ("shelve", "SVN 搁置与补丁 (Shelve/Patch)..."),
+    ("revisiongraph", "SVN 分支演进图谱与统计 (Revision Graph)..."),
 ]
 
 _last_daemon_spawn = 0.0
 _wc_dir_cache = {}
 _pending_retries = {}
 _scheduled_invalidates = set()
+_tracked_items = {}
+_poll_timer_id = None
+_ipc_sock = None
+_ipc_rfile = None
+
+
+def _close_ipc_sock():
+    global _ipc_sock, _ipc_rfile
+    if _ipc_rfile is not None:
+        try:
+            _ipc_rfile.close()
+        except Exception:
+            pass
+        _ipc_rfile = None
+    if _ipc_sock is not None:
+        try:
+            _ipc_sock.close()
+        except Exception:
+            pass
+        _ipc_sock = None
+
+
+def _ensure_ipc_sock():
+    global _ipc_sock, _ipc_rfile
+    if _ipc_sock is not None and _ipc_rfile is not None:
+        return _ipc_sock, _ipc_rfile
+    _close_ipc_sock()
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(0.06)
+    sock.connect(SOCKET_PATH)
+    rfile = sock.makefile("rb", buffering=0)
+    _ipc_sock = sock
+    _ipc_rfile = rfile
+    return sock, rfile
 
 
 def _resolve_binary(name: str) -> str:
@@ -102,8 +153,10 @@ def _try_spawn_daemon():
     try:
         subprocess.Popen(
             [daemon_bin, "--background"],
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            close_fds=True,
             start_new_session=True,
         )
     except Exception:
@@ -111,25 +164,26 @@ def _try_spawn_daemon():
 
 
 def _ipc_query(payload: dict) -> dict:
-    """Non-blocking IPC query with 60ms timeout and full-line response reading."""
+    """Non-blocking persistent-socket IPC query with automatic reconnect (<= 60ms timeout)."""
     if not os.path.exists(SOCKET_PATH):
+        _close_ipc_sock()
         _try_spawn_daemon()
         return {}
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    sock.settimeout(0.06)
-    try:
-        sock.connect(SOCKET_PATH)
-        raw = (json.dumps(payload) + "\n").encode("utf-8")
-        sock.sendall(raw)
-        with sock.makefile("rb", buffering=0) as rfile:
+    raw = (json.dumps(payload) + "\n").encode("utf-8")
+    for _ in range(2):
+        try:
+            sock, rfile = _ensure_ipc_sock()
+            sock.sendall(raw)
             line = rfile.readline()
-        resp = line.decode("utf-8", errors="ignore").strip() if line else ""
-        return json.loads(resp) if resp else {}
-    except Exception:
-        _try_spawn_daemon()
-        return {}
-    finally:
-        sock.close()
+            if not line:
+                _close_ipc_sock()
+                continue
+            resp = line.decode("utf-8", errors="ignore").strip()
+            return json.loads(resp) if resp else {}
+        except Exception:
+            _close_ipc_sock()
+    _try_spawn_daemon()
+    return {}
 
 
 def _file_to_local_path(file_info) -> str:
@@ -137,6 +191,13 @@ def _file_to_local_path(file_info) -> str:
     if not uri.startswith("file://"):
         return ""
     return unquote(urlparse(uri).path)
+
+
+def _is_file_info_gone(file_info) -> bool:
+    try:
+        return bool(file_info.is_gone())
+    except Exception:
+        return False
 
 
 def _schedule_badge_retry(file_info, path: str):
@@ -151,12 +212,69 @@ def _schedule_badge_retry(file_info, path: str):
     def _on_retry():
         _scheduled_invalidates.discard(path)
         try:
-            file_info.invalidate_extension_info()
+            if not _is_file_info_gone(file_info):
+                file_info.invalidate_extension_info()
         except Exception:
             pass
         return False
 
-    GLib.timeout_add(450, _on_retry)
+    GLib.timeout_add(400, _on_retry)
+
+
+def _ensure_live_poll_timer():
+    global _poll_timer_id
+    if _poll_timer_id is not None:
+        return
+    _poll_timer_id = GLib.timeout_add_seconds(2, _poll_tracked_badges)
+
+
+def _poll_tracked_badges():
+    global _poll_timer_id
+    if not _tracked_items:
+        _poll_timer_id = None
+        return False
+
+    live_paths = []
+    dead_paths = []
+    for path, (fi, _emblem) in list(_tracked_items.items()):
+        try:
+            if _is_file_info_gone(fi) or not os.path.exists(path):
+                dead_paths.append(path)
+            else:
+                live_paths.append(path)
+        except Exception:
+            dead_paths.append(path)
+
+    for dp in dead_paths:
+        _tracked_items.pop(dp, None)
+
+    if not live_paths:
+        _poll_timer_id = None
+        return False
+
+    resp = _ipc_query({"event": "RequestBadges", "params": {"paths": live_paths}})
+    if not resp:
+        return True
+
+    badges = resp.get("badges", {})
+    for path in live_paths:
+        entry = _tracked_items.get(path)
+        if not entry:
+            continue
+        fi, prev_emblem = entry
+        state = badges.get(path)
+        if state == "PENDING":
+            continue
+        next_emblem = BADGE_EMBLEM_MAP.get(state)
+        if next_emblem != prev_emblem:
+            _tracked_items[path] = (fi, next_emblem)
+            try:
+                if not _is_file_info_gone(fi):
+                    fi.invalidate_extension_info()
+            except Exception:
+                _tracked_items.pop(path, None)
+
+    return True
 
 
 class CrossSvnNautilusExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus.MenuProvider):
@@ -177,6 +295,12 @@ class CrossSvnNautilusExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus
         emblem = BADGE_EMBLEM_MAP.get(state)
         if emblem:
             file_info.add_emblem(emblem)
+
+        if len(_tracked_items) > 512:
+            for old_key in list(_tracked_items.keys())[:256]:
+                _tracked_items.pop(old_key, None)
+        _tracked_items[path] = (file_info, emblem)
+        _ensure_live_poll_timer()
 
     def get_file_items(self, *args):
         files = args[-1]
@@ -224,7 +348,7 @@ class CrossSvnNautilusExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus
 
         valid_subs = [d for d in sub_dtos if d.get("id") and d.get("id") != "-"]
         if valid_subs:
-            root_item = Nautilus.MenuItem(name=f"{name_prefix}::Root", label="CrossSVN", tip="CrossSVN 版本控制操作")
+            root_item = Nautilus.MenuItem(name=f"{name_prefix}::Root", label="CrossSVN")
             sub = Nautilus.Menu()
             root_item.set_submenu(sub)
             for idx, dto in enumerate(valid_subs):
@@ -242,4 +366,11 @@ class CrossSvnNautilusExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus
         if gui_bin == "CrossSVN" and not shutil.which("CrossSVN"):
             gui_bin = _resolve_binary("xsvn-gui")
         joined = "*".join(paths)
-        subprocess.Popen([gui_bin, "--command", cmd, "--path", joined], start_new_session=True)
+        subprocess.Popen(
+            [gui_bin, "--command", cmd, "--path", joined],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            start_new_session=True,
+        )

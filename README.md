@@ -57,8 +57,9 @@ CrossSVN 底层调用标准 Subversion（`svn`）命令行内核执行版本控�
 3. 启用后即可在访达（Finder）中直接查看受控文件状态角标，并在文件、文件夹或目录空白处右键使用动态菜单。
 
 ### Linux（`linux-x64`）
-- **Debian / Ubuntu 安装包**：
+- **Debian / Ubuntu 安装包（推荐，自动关联 `subversion` 与 `python3-nautilus`）**：
   ```bash
+  sudo apt update
   sudo apt install ./CrossSVN-Setup-linux-x64.deb
   ```
 - **通用自解压图形安装包**：
@@ -66,13 +67,13 @@ CrossSVN 底层调用标准 Subversion（`svn`）命令行内核执行版本控�
   chmod +x CrossSVN-Setup-linux-x64.run
   ./CrossSVN-Setup-linux-x64.run
   ```
-- **可选文件管理器扩展依赖**（用于实时显示 SVN 状态角标与动态菜单）：
+- **可选文件管理器扩展依赖**（使用 `.run` 或便携压缩包安装时，用于实时显示 SVN 状态角标与动态菜单，必须带 `sudo` 执行）：
   ```bash
-  # GNOME Files (Nautilus)
-  sudo apt install python3-nautilus && nautilus -q
+  # Ubuntu / Debian GNOME Files (Nautilus，含 Ubuntu 24.04 / 26.04)
+  sudo apt update && sudo apt install -y python3-nautilus && nautilus -q
 
-  # Cinnamon Nemo（未装 python3-nemo 时亦自带原生 .nemo_action 级联菜单）
-  sudo apt install python3-nemo && nemo -q
+  # Cinnamon Nemo（未装 nemo-python 时亦自带原生 .nemo_action 级联菜单）
+  sudo apt update && sudo apt install -y nemo-python && nemo -q
   ```
 
 ---
