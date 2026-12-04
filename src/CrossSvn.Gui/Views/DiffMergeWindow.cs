@@ -666,6 +666,18 @@ public sealed class DiffMergeWindow : Window
         base.OnKeyDown(e);
         if (e.Handled) return;
 
+        bool ctrlOrCmd = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        if (ctrlOrCmd && e.Key == Key.G && !e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            var targetEditor = ResolveActiveEditorForGoToLine();
+            if (targetEditor is not null)
+            {
+                e.Handled = true;
+                _ = CodeEditorKit.ShowGoToLineDialogAsync(this, targetEditor);
+                return;
+            }
+        }
+
         if (_mode == WindowMode.SideBySideDiff)
         {
             if (e.Key == Key.F7)
@@ -702,6 +714,22 @@ public sealed class DiffMergeWindow : Window
                 e.Handled = true;
             }
         }
+    }
+
+    private TextEditor? ResolveActiveEditorForGoToLine()
+    {
+        if (_mode == WindowMode.PatchViewer)
+            return _patchEditor;
+
+        if (_mode == WindowMode.ThreeWayMerge)
+        {
+            if (_leftEditor?.IsKeyboardFocusWithin == true) return _leftEditor;
+            if (_rightEditor?.IsKeyboardFocusWithin == true) return _rightEditor;
+            return _mergedPreviewEditor ?? _rightEditor ?? _leftEditor;
+        }
+
+        if (_leftEditor?.IsKeyboardFocusWithin == true) return _leftEditor;
+        return _rightEditor ?? _leftEditor;
     }
 
     protected override void OnClosed(EventArgs e)

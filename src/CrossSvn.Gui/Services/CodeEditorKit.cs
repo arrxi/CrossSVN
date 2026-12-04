@@ -89,6 +89,11 @@ public static class CodeEditorKit
             SearchPanel.Install(editor);
         }
 
+        if (showLineNumbers)
+        {
+            AttachGoToLineShortcut(editor);
+        }
+
         ApplyEditorThemeColors(editor);
 
         TextMate.Installation? textMate = null;
@@ -204,6 +209,49 @@ public static class CodeEditorKit
 
     public static bool IsDarkThemeActive()
         => Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
+
+    public static void JumpToLine(TextEditor editor, int lineNumber)
+    {
+        if (editor.Document is null || editor.Document.LineCount == 0)
+            return;
+
+        int clamped = Math.Clamp(lineNumber, 1, editor.Document.LineCount);
+        var docLine = editor.Document.GetLineByNumber(clamped);
+        editor.TextArea.Caret.Line = clamped;
+        editor.TextArea.Caret.Column = 1;
+        editor.Select(docLine.Offset, docLine.Length);
+        editor.ScrollTo(clamped, 1);
+        editor.Focus();
+    }
+
+    public static async Task ShowGoToLineDialogAsync(Window owner, TextEditor editor)
+    {
+        if (editor.Document is null || editor.Document.LineCount == 0)
+            return;
+
+        int currentLine = Math.Clamp(editor.TextArea.Caret.Line, 1, editor.Document.LineCount);
+        var dlg = new Views.GoToLineDialog(currentLine, editor.Document.LineCount);
+        var result = await dlg.ShowDialog<int?>(owner);
+        if (result.HasValue)
+            JumpToLine(editor, result.Value);
+    }
+
+    public static void AttachGoToLineShortcut(TextEditor editor)
+    {
+        editor.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.G &&
+                (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta)) &&
+                !e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+            {
+                if (TopLevel.GetTopLevel(editor) is Window owner)
+                {
+                    e.Handled = true;
+                    _ = ShowGoToLineDialogAsync(owner, editor);
+                }
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+    }
 
     public static void ApplyEditorThemeColors(TextEditor editor)
     {
@@ -737,24 +785,231 @@ public sealed class PatchLineBackgroundRenderer : IBackgroundRenderer
 }
 
 /// <summary>
-/// Custom AvaloniaEdit left gutter margin displaying SVN Blame revision, author, date, and recency heat coloring (FR-07-04).
+/// Deterministic TortoiseBlame-style per-revision pastel color palette (with Dark theme equivalents).
+/// </summary>
+public static class BlameColorPalette
+{
+    private static readonly Color[] LightColors =
+    [
+        Color.Parse("#FFF59D"), // warm yellow
+        Color.Parse("#F8BBD0"), // soft pink
+        Color.Parse("#BBDEFB"), // sky blue
+        Color.Parse("#C8E6C9"), // mint green
+        Color.Parse("#FFE0B2"), // soft peach
+        Color.Parse("#E1BEE7"), // lavender
+        Color.Parse("#B2EBF2"), // light cyan
+        Color.Parse("#DCEDC8"), // light lime
+        Color.Parse("#FFCCBC"), // coral pastel
+        Color.Parse("#D1C4E9"), // periwinkle
+        Color.Parse("#B2DFDB"), // pale teal
+        Color.Parse("#FFF9C4"), // pale lemon
+        Color.Parse("#F0F4C3"), // soft chartreuse
+        Color.Parse("#CFD8DC"), // cool mist
+        Color.Parse("#FFECB3"), // soft amber
+        Color.Parse("#E6EE9C")  // pastel olive
+    ];
+
+    private static readonly Color[] DarkColors =
+    [
+        Color.Parse("#423D1B"),
+        Color.Parse("#452130"),
+        Color.Parse("#1C344D"),
+        Color.Parse("#1F3B26"),
+        Color.Parse("#47301C"),
+        Color.Parse("#372347"),
+        Color.Parse("#1B3C42"),
+        Color.Parse("#2B3D1F"),
+        Color.Parse("#47261F"),
+        Color.Parse("#2D2547"),
+        Color.Parse("#1A3B36"),
+        Color.Parse("#3D3A1F"),
+        Color.Parse("#363B1D"),
+        Color.Parse("#2B343B"),
+        Color.Parse("#45351A"),
+        Color.Parse("#333B1A")
+    ];
+
+    public static Color GetRevisionColor(long? revision, bool isDark)
+    {
+        if (!revision.HasValue)
+            return isDark ? Color.Parse("#1E293B") : Colors.White;
+
+        var palette = isDark ? DarkColors : LightColors;
+        // Knuth multiplicative hash for well-spread adjacent revision colors
+        uint h = unchecked((uint)(revision.Value * 2654435761L));
+        return palette[h % palette.Length];
+    }
+}
+
+/// <summary>
+/// Paints per-revision pastel background bands across the code text area (TortoiseBlame style).
+/// </summary>
+public sealed class BlameRevisionBackgroundRenderer : IBackgroundRenderer
+{
+    private IReadOnlyList<BlameLineEntry> _entries = [];
+    public bool Enabled { get; set; } = true;
+    public long? SelectedRevision { get; set; }
+
+    public KnownLayer Layer => KnownLayer.Background;
+
+    public void SetEntries(IReadOnlyList<BlameLineEntry> entries) => _entries = entries;
+
+    public void Draw(TextView textView, DrawingContext drawingContext)
+    {
+        if (!Enabled || _entries.Count == 0 || !textView.VisualLinesValid)
+            return;
+
+        bool isDark = CodeEditorKit.IsDarkThemeActive();
+        double scrollY = textView.ScrollOffset.Y;
+        double scrollX = textView.ScrollOffset.X;
+        double viewWidth = Math.Max(textView.Bounds.Width, 1);
+
+        foreach (var vl in textView.VisualLines)
+        {
+            int idx = vl.FirstDocumentLine.LineNumber - 1;
+            if (idx < 0 || idx >= _entries.Count) continue;
+
+            var entry = _entries[idx];
+            if (!entry.Revision.HasValue) continue;
+
+            double top = vl.VisualTop - scrollY;
+            var color = BlameColorPalette.GetRevisionColor(entry.Revision, isDark);
+            var brush = new SolidColorBrush(color);
+
+            // Paint the text span width (or full line if empty) so it closely matches TortoiseBlame
+            double lineTextWidth = 0;
+            foreach (var tl in vl.TextLines)
+            {
+                if (tl.WidthIncludingTrailingWhitespace > lineTextWidth)
+                    lineTextWidth = tl.WidthIncludingTrailingWhitespace;
+            }
+            double paintWidth = Math.Max(lineTextWidth - scrollX + 12, 80);
+            drawingContext.FillRectangle(brush, new Rect(0, top, Math.Min(viewWidth, paintWidth), vl.Height));
+
+            if (SelectedRevision.HasValue && entry.Revision == SelectedRevision)
+            {
+                var borderColor = isDark ? Color.Parse("#60A5FA") : Color.Parse("#2563EB");
+                drawingContext.FillRectangle(new SolidColorBrush(Color.FromArgb(40, borderColor.R, borderColor.G, borderColor.B)),
+                    new Rect(0, top, viewWidth, vl.Height));
+            }
+        }
+    }
+}
+
+/// <summary>
+/// Narrow far-left TortoiseBlame revision-color overview bar; clicking jumps directly to that line.
+/// </summary>
+public sealed class BlameOverviewBar : Control
+{
+    private IReadOnlyList<BlameLineEntry> _entries = [];
+    private long? _selectedRevision;
+    public event Action<int>? LineJumpRequested;
+
+    public BlameOverviewBar()
+    {
+        Width = 14;
+        Cursor = new Cursor(StandardCursorType.Hand);
+    }
+
+    public void SetEntries(IReadOnlyList<BlameLineEntry> entries)
+    {
+        _entries = entries;
+        InvalidateVisual();
+    }
+
+    public void SetSelection(long? selectedRevision)
+    {
+        if (_selectedRevision == selectedRevision) return;
+        _selectedRevision = selectedRevision;
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        JumpFromY(e.GetPosition(this).Y);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            JumpFromY(e.GetPosition(this).Y);
+    }
+
+    private void JumpFromY(double y)
+    {
+        if (_entries.Count == 0 || Bounds.Height <= 0) return;
+        double ratio = Math.Clamp(y / Bounds.Height, 0, 1);
+        int line = Math.Clamp((int)Math.Round(ratio * (_entries.Count - 1)) + 1, 1, _entries.Count);
+        LineJumpRequested?.Invoke(line);
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        bool isDark = CodeEditorKit.IsDarkThemeActive();
+        context.FillRectangle(isDark ? SolidColorBrush.Parse("#0F172A") : SolidColorBrush.Parse("#F1F5F9"),
+            new Rect(0, 0, Bounds.Width, Bounds.Height));
+
+        if (_entries.Count == 0 || Bounds.Height <= 0) return;
+
+        int total = _entries.Count;
+        double step = Math.Max(1.0, total / Math.Max(1.0, Bounds.Height));
+        for (double py = 0; py < Bounds.Height; py += 1.0)
+        {
+            int idx = Math.Clamp((int)(py * total / Bounds.Height), 0, total - 1);
+            var rev = _entries[idx].Revision;
+            var color = (_selectedRevision.HasValue && rev == _selectedRevision)
+                ? Color.Parse("#0078D7")
+                : BlameColorPalette.GetRevisionColor(rev, isDark);
+            context.FillRectangle(new SolidColorBrush(color), new Rect(1, py, Bounds.Width - 2, Math.Max(1.0, Math.Ceiling(1.0 / step))));
+        }
+
+        var pen = new Pen(isDark ? SolidColorBrush.Parse("#334155") : SolidColorBrush.Parse("#CBD5E1"), 1);
+        context.DrawLine(pen, new Point(Bounds.Width - 0.5, 0), new Point(Bounds.Width - 0.5, Bounds.Height));
+    }
+}
+
+/// <summary>
+/// Custom AvaloniaEdit left gutter margin displaying TortoiseBlame-style revision &amp; author columns:
+/// - Clicking a line highlights all lines with the SAME REVISION in deep blue and all OTHER lines by the SAME AUTHOR in sky blue.
+/// - Right-clicking opens the full TortoiseBlame context menu (Copy log, Copy revision, Blame previous revision, Show changes, Show log).
+/// - Hovering displays a tooltip with commit timestamp and log message.
 /// </summary>
 public sealed class BlameGutterMargin : AbstractMargin
 {
-    private const double GutterWidth = 268;
+    public const double RevisionColWidth = 74;
+    public const double AuthorColWidth = 112;
+    public const double GutterWidth = RevisionColWidth + AuthorColWidth;
+
     private IReadOnlyList<BlameLineEntry> _entries = [];
-    private long _minRev = 1;
-    private long _maxRev = 1;
+    private long? _selectedRevision;
+    private string? _selectedAuthor;
+    private int _lastTooltipLine = -1;
 
     public event Action<BlameLineEntry>? LineSelected;
+    public event Action<BlameLineEntry>? CopyLogRequested;
+    public event Action<BlameLineEntry>? CopyRevisionRequested;
     public event Action<BlameLineEntry>? DrillDownRequested;
     public event Action<BlameLineEntry>? DiffRevisionRequested;
+    public event Action<BlameLineEntry>? ShowLogRequested;
 
-    public void SetEntries(IReadOnlyList<BlameLineEntry> entries, long minRev, long maxRev)
+    public void SetEntries(IReadOnlyList<BlameLineEntry> entries)
     {
         _entries = entries;
-        _minRev = minRev;
-        _maxRev = maxRev;
+        _lastTooltipLine = -1;
+        InvalidateVisual();
+    }
+
+    public void SetSelection(long? revision, string? author)
+    {
+        if (_selectedRevision == revision &&
+            string.Equals(_selectedAuthor, author, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _selectedRevision = revision;
+        _selectedAuthor = author;
         InvalidateVisual();
     }
 
@@ -785,19 +1040,47 @@ public sealed class BlameGutterMargin : AbstractMargin
         var entry = HitTestEntry(e.GetPosition(this).Y);
         if (entry is null) return;
 
+        SetSelection(entry.Revision, entry.Author);
         LineSelected?.Invoke(entry);
 
-        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed && entry.Revision is > 1)
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
         {
             var menu = new ContextMenu();
-            var drillItem = new MenuItem { Header = $"穿透查看该行修改前的上一版本 Blame (r{entry.Revision.Value - 1})" };
+
+            var copyLogItem = new MenuItem { Header = "复制日志信息到剪贴板(C)" };
+            copyLogItem.Click += (_, _) => CopyLogRequested?.Invoke(entry);
+
+            var copyRevItem = new MenuItem
+            {
+                Header = "复制修订编号到剪贴板(R)",
+                IsEnabled = entry.Revision.HasValue
+            };
+            copyRevItem.Click += (_, _) => CopyRevisionRequested?.Invoke(entry);
+
+            var drillItem = new MenuItem
+            {
+                Header = "追溯以前的版本(B)",
+                IsEnabled = entry.Revision is > 1
+            };
             drillItem.Click += (_, _) => DrillDownRequested?.Invoke(entry);
 
-            var diffItem = new MenuItem { Header = $"对比 r{entry.Revision} 当次改动 (Diff)" };
+            var diffItem = new MenuItem
+            {
+                Header = "显示改变(C)...",
+                IsEnabled = entry.Revision is > 1
+            };
             diffItem.Click += (_, _) => DiffRevisionRequested?.Invoke(entry);
 
+            var showLogItem = new MenuItem { Header = "显示日志(L)" };
+            showLogItem.Click += (_, _) => ShowLogRequested?.Invoke(entry);
+
+            menu.Items.Add(copyLogItem);
+            menu.Items.Add(copyRevItem);
+            menu.Items.Add(new Separator());
             menu.Items.Add(drillItem);
             menu.Items.Add(diffItem);
+            menu.Items.Add(showLogItem);
+
             ContextMenu = menu;
             menu.Open(this);
             e.Handled = true;
@@ -808,9 +1091,22 @@ public sealed class BlameGutterMargin : AbstractMargin
     {
         base.OnPointerMoved(e);
         var entry = HitTestEntry(e.GetPosition(this).Y);
-        if (entry is not null)
+        if (entry is null)
         {
-            ToolTip.SetTip(this, $"[第 {entry.LineNumber} 行 · r{entry.Revision}] {entry.Author} @ {entry.Date?.ToLocalTime():yyyy-MM-dd HH:mm}\n{entry.CommitMessage}");
+            if (_lastTooltipLine != -1)
+            {
+                _lastTooltipLine = -1;
+                ToolTip.SetTip(this, null);
+            }
+            return;
+        }
+
+        if (entry.LineNumber != _lastTooltipLine)
+        {
+            _lastTooltipLine = entry.LineNumber;
+            var dateStr = entry.Date?.ToLocalTime().ToString("yyyy/M/d HH:mm:ss") ?? "-";
+            var msg = string.IsNullOrWhiteSpace(entry.CommitMessage) ? "(无提交备注)" : entry.CommitMessage.Trim();
+            ToolTip.SetTip(this, $"{dateStr}\n{msg}");
         }
     }
 
@@ -836,18 +1132,16 @@ public sealed class BlameGutterMargin : AbstractMargin
         if (TextView is null || !TextView.VisualLinesValid) return;
 
         bool isDark = CodeEditorKit.IsDarkThemeActive();
-        var bg = isDark ? SolidColorBrush.Parse("#1E293B") : SolidColorBrush.Parse("#F8FAFC");
-        var borderPen = new Pen(isDark ? SolidColorBrush.Parse("#334155") : SolidColorBrush.Parse("#CBD5E1"), 1);
-        var recentFg = UiKit.ThemeBrush("WarnTextBrush", "#B45309");
-        var normalFg = UiKit.ThemeBrush("AccentRevBrush", "#1D4ED8");
-        var authorFg = UiKit.ThemeBrush("PrimaryTextBrush", "#0F172A");
-        var dateFg = UiKit.ThemeBrush("MutedTextBrush", "#64748B");
+        var defaultBg = isDark ? SolidColorBrush.Parse("#1E293B") : SolidColorBrush.Parse("#FFFFFF");
+        var sameRevBg = SolidColorBrush.Parse("#0078D7");
+        var sameAuthorBg = isDark ? SolidColorBrush.Parse("#2B6CB0") : SolidColorBrush.Parse("#5CA9E6");
+        var borderPen = new Pen(isDark ? SolidColorBrush.Parse("#334155") : SolidColorBrush.Parse("#D1D5DB"), 1);
+        var normalFg = isDark ? SolidColorBrush.Parse("#E2E8F0") : SolidColorBrush.Parse("#111827");
+        var selectedFg = Brushes.White;
 
-        context.FillRectangle(bg, new Rect(0, 0, Bounds.Width, Bounds.Height));
-        context.DrawLine(borderPen, new Point(Bounds.Width - 0.5, 0), new Point(Bounds.Width - 0.5, Bounds.Height));
+        context.FillRectangle(defaultBg, new Rect(0, 0, Bounds.Width, Bounds.Height));
 
         var monoFont = new Typeface("Cascadia Mono, Menlo, Consolas, monospace", FontStyle.Normal, FontWeight.Normal);
-        var monoBold = new Typeface("Cascadia Mono, Menlo, Consolas, monospace", FontStyle.Normal, FontWeight.Bold);
 
         foreach (var vl in TextView.VisualLines)
         {
@@ -855,26 +1149,31 @@ public sealed class BlameGutterMargin : AbstractMargin
             if (idx < 0 || idx >= _entries.Count) continue;
             var entry = _entries[idx];
 
-            double y = vl.VisualTop - TextView.ScrollOffset.Y + 1;
-            bool isRecent = entry.Revision.HasValue && _maxRev > _minRev &&
-                            (entry.Revision.Value - _minRev) >= (_maxRev - _minRev) * 0.75;
+            double top = vl.VisualTop - TextView.ScrollOffset.Y;
+            double y = top + 1;
 
-            var barColor = isRecent
-                ? SolidColorBrush.Parse("#F59E0B")
-                : SolidColorBrush.Parse("#3B82F6");
-            context.FillRectangle(barColor, new Rect(0, vl.VisualTop - TextView.ScrollOffset.Y, 3, vl.Height));
+            bool isSameRev = _selectedRevision.HasValue && entry.Revision == _selectedRevision;
+            bool isSameAuthor = !isSameRev &&
+                                !string.IsNullOrEmpty(_selectedAuthor) &&
+                                string.Equals(entry.Author, _selectedAuthor, StringComparison.OrdinalIgnoreCase);
 
-            var revStr = entry.Revision.HasValue ? $"r{entry.Revision}" : "-";
-            var revFt = new FormattedText(revStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoBold, 11.5, isRecent ? recentFg : normalFg);
-            context.DrawText(revFt, new Point(8, y));
+            if (isSameRev)
+                context.FillRectangle(sameRevBg, new Rect(0, top, Bounds.Width, vl.Height));
+            else if (isSameAuthor)
+                context.FillRectangle(sameAuthorBg, new Rect(0, top, Bounds.Width, vl.Height));
 
-            var authStr = entry.Author.Length > 12 ? entry.Author[..11] + "…" : entry.Author;
-            var authFt = new FormattedText(authStr, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, monoFont, 11.5, authorFg);
-            context.DrawText(authFt, new Point(78, y));
+            IBrush fg = (isSameRev || isSameAuthor) ? selectedFg : normalFg;
 
-            var dtStr = entry.Date?.ToLocalTime().ToString("yyyy-MM-dd") ?? "-";
-            var dtFt = new FormattedText(dtStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoFont, 11, dateFg);
-            context.DrawText(dtFt, new Point(182, y));
+            var revStr = entry.Revision.HasValue ? entry.Revision.Value.ToString(CultureInfo.InvariantCulture) : "-";
+            var revFt = new FormattedText(revStr, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoFont, 12, fg);
+            double revX = Math.Max(4, RevisionColWidth - 10 - revFt.Width);
+            context.DrawText(revFt, new Point(revX, y));
+
+            var authStr = entry.Author.Length > 13 ? entry.Author[..12] + "…" : entry.Author;
+            var authFt = new FormattedText(authStr, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, monoFont, 12, fg);
+            context.DrawText(authFt, new Point(RevisionColWidth + 4, y));
         }
+
+        context.DrawLine(borderPen, new Point(Bounds.Width - 0.5, 0), new Point(Bounds.Width - 0.5, Bounds.Height));
     }
 }

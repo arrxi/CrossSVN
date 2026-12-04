@@ -1591,25 +1591,81 @@ public sealed class SvnClientService
 
     // --- Module 2: Blame Line-by-Line Annotation (FR-07-04) ---
 
-    public async Task<IReadOnlyList<BlameLineEntry>> GetBlameAsync(
+    public Task<IReadOnlyList<BlameLineEntry>> GetBlameAsync(
         string pathOrUrl,
         string revision = "HEAD",
         CancellationToken ct = default)
+        => GetBlameAsync(
+            pathOrUrl,
+            new BlameOptions(StartRevision: "1", EndRevision: string.IsNullOrWhiteSpace(revision) ? "HEAD" : revision.Trim()),
+            progress: null,
+            ct: ct);
+
+    public async Task<IReadOnlyList<BlameLineEntry>> GetBlameAsync(
+        string pathOrUrl,
+        BlameOptions options,
+        IProgress<(int Percent, string Status)>? progress = null,
+        CancellationToken ct = default)
     {
-        var rev = string.IsNullOrWhiteSpace(revision) ? "HEAD" : revision;
-        var target = AppendPegIfNeeded(pathOrUrl, rev);
+        var startRev = string.IsNullOrWhiteSpace(options.StartRevision) ? "1" : options.StartRevision.Trim();
+        var endRev = string.IsNullOrWhiteSpace(options.EndRevision) ? "HEAD" : options.EndRevision.Trim();
+        var revRange = $"{startRev}:{endRev}";
+        var target = AppendPegIfNeeded(pathOrUrl, endRev);
 
-        var blameTask = _executor.ExecuteAsync(["blame", "--xml", "-r", rev, target], realmOrRepoUrl: pathOrUrl, cancellationToken: ct);
-        var catTask = _executor.ExecuteAsync(["cat", "-r", rev, target], realmOrRepoUrl: pathOrUrl, cancellationToken: ct);
-        var logTask = GetLogAsync(pathOrUrl, startRev: rev, endRev: "1", limit: 200, ct: ct);
+        progress?.Report((10, $"正在执行追溯 (版本 {startRev} 至 {endRev})..."));
 
-        await Task.WhenAll(blameTask, catTask, logTask);
+        var blameArgs = new List<string> { "blame", "--xml", "-r", revRange };
+        if (options.IncludeMergeHistory)
+            blameArgs.Add("-g");
 
-        if (!blameTask.Result.IsSuccess)
-            throw new InvalidOperationException($"执行 SVN Blame 失败: {blameTask.Result.StandardError}");
+        var xOpts = new List<string>();
+        if (options.IgnoreEolStyle)
+            xOpts.Add("--ignore-eol-style");
+        if (options.WhitespaceMode == BlameWhitespaceMode.IgnoreSpaceChange)
+            xOpts.Add("-b");
+        else if (options.WhitespaceMode == BlameWhitespaceMode.IgnoreAllSpace)
+            xOpts.Add("-w");
 
-        var msgMap = logTask.Result.ToDictionary(l => l.Revision, l => l.Message);
-        return SvnXmlParsers.ParseBlameXml(blameTask.Result.StandardOutput, catTask.Result.StandardOutput, msgMap);
+        if (xOpts.Count > 0)
+        {
+            blameArgs.Add("-x");
+            blameArgs.Add(string.Join(" ", xOpts));
+        }
+
+        blameArgs.Add(target);
+
+        var blameTask = _executor.ExecuteAsync(blameArgs, realmOrRepoUrl: pathOrUrl, cancellationToken: ct);
+        var catTask = _executor.ExecuteAsync(["cat", "-r", endRev, target], realmOrRepoUrl: pathOrUrl, cancellationToken: ct);
+        var logTask = GetLogAsync(pathOrUrl, startRev: endRev, endRev: startRev, limit: 500, ct: ct);
+
+        var blameRes = await blameTask;
+        if (!blameRes.IsSuccess)
+            throw new InvalidOperationException($"执行 SVN Blame 失败: {blameRes.StandardError}");
+
+        progress?.Report((75, "正在获取文件内容与提交日志..."));
+        var catRes = await catTask;
+        IReadOnlyList<SvnLogEntry> logs = [];
+        try
+        {
+            logs = await logTask;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // Log messages are optional metadata for tooltips; never block blame result if log fails
+        }
+
+        progress?.Report((92, "正在解析追溯结果..."));
+        var msgMap = new Dictionary<long, string>();
+        foreach (var l in logs)
+            msgMap[l.Revision] = l.Message;
+
+        var entries = SvnXmlParsers.ParseBlameXml(blameRes.StandardOutput, catRes.StandardOutput, msgMap);
+        progress?.Report((100, $"追溯完成，共 {entries.Count} 行。"));
+        return entries;
     }
 
     // --- Module 3: Branch / Tag, Switch, 3-Mode Merge Wizard & Repair Move/Copy (FR-04-02~04, FR-03-05) ---

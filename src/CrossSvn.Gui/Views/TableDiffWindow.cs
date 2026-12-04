@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CrossSvn.Core.Diff;
@@ -29,6 +30,7 @@ public sealed class TableDiffWindow : Window
     private readonly Border _noticeBannerHost;
     private readonly TextBlock _summaryText;
     private readonly StackPanel _headerRowPanel;
+    private readonly ListBox _rowsList;
     private readonly ObservableCollection<TableDiffRow> _visibleRows = [];
 
     public static TableDiffWindow CreateForTwoLocalFiles(string leftFilePath, string rightFilePath)
@@ -127,6 +129,7 @@ public sealed class TableDiffWindow : Window
                 };
             })
         };
+        _rowsList = rowsList;
         ScrollViewer.SetHorizontalScrollBarVisibility(rowsList, ScrollBarVisibility.Auto);
         rowsList.AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) =>
         {
@@ -286,6 +289,33 @@ public sealed class TableDiffWindow : Window
         {
             try { if (File.Exists(tmpLeft)) File.Delete(tmpLeft); } catch { }
             try { if (File.Exists(tmpRight)) File.Delete(tmpRight); } catch { }
+        }
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled) return;
+
+        bool ctrlOrCmd = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        if (ctrlOrCmd && e.Key == Key.G && !e.KeyModifiers.HasFlag(KeyModifiers.Alt) && _visibleRows.Count > 0)
+        {
+            e.Handled = true;
+            _ = ShowGoToRowDialogAsync();
+        }
+    }
+
+    private async Task ShowGoToRowDialogAsync()
+    {
+        if (_visibleRows.Count == 0) return;
+        int currentRow = Math.Clamp(_rowsList.SelectedIndex + 1, 1, _visibleRows.Count);
+        var dlg = new GoToLineDialog(currentRow, _visibleRows.Count, $"行号 (1 - {_visibleRows.Count}):", "跳转行");
+        var result = await dlg.ShowDialog<int?>(this);
+        if (result.HasValue)
+        {
+            int idx = Math.Clamp(result.Value - 1, 0, _visibleRows.Count - 1);
+            _rowsList.SelectedIndex = idx;
+            _rowsList.ScrollIntoView(_visibleRows[idx]);
         }
     }
 

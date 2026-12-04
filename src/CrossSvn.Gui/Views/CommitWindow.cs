@@ -874,7 +874,7 @@ public sealed class CommitWindow : Window
         showLogItem.Click += (_, _) => new LogWindow(fullPath).Show(this);
 
         var blameItem = new MenuItem { Header = "追溯", IsEnabled = !Directory.Exists(fullPath) };
-        blameItem.Click += (_, _) => new BlameWindow(fullPath).Show(this);
+        blameItem.Click += (_, _) => new BlameOptionsWindow(fullPath).Show(this);
 
         var deleteVerItem = new MenuItem { Header = "删除" };
         deleteVerItem.Click += async (_, _) => await DeleteVersionedRowsAsync(listBox, row);

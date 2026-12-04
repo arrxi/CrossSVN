@@ -491,7 +491,7 @@ public sealed class LogWindow : Window
             if (!string.IsNullOrEmpty(_repoRootUrl))
             {
                 var fullUrl = $"{_repoRootUrl.TrimEnd('/')}/{row.Item.Path.TrimStart('/')}";
-                new BlameWindow(fullUrl, row.Revision.ToString()).Show(this);
+                new BlameOptionsWindow(fullUrl, row.Revision.ToString()).Show(this);
             }
         };
 

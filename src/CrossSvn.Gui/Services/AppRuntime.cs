@@ -131,7 +131,7 @@ public static class DialogRouter
             GuiCommandKind.GetLock => new LockWindow(options.PrimaryPath, isUnlockMode: false),
             GuiCommandKind.ReleaseLock => new LockWindow(options.PrimaryPath, isUnlockMode: true),
             GuiCommandKind.Properties => new PropertyInspectorWindow(options.PrimaryPath),
-            GuiCommandKind.Blame => new BlameWindow(options.Url ?? options.PrimaryPath, options.Revision ?? "HEAD"),
+            GuiCommandKind.Blame => new BlameOptionsWindow(options.Url ?? options.PrimaryPath, options.Revision),
             GuiCommandKind.BranchTag => new BranchSwitchWindow(options.PrimaryPath, initialSwitchTab: false),
             GuiCommandKind.Switch => new BranchSwitchWindow(options.PrimaryPath, initialSwitchTab: true),
             GuiCommandKind.Merge => new MergeWizardWindow(options.PrimaryPath),

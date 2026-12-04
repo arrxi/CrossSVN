@@ -250,10 +250,33 @@ public sealed class BinaryHexDiffWindow : Window
         base.OnKeyDown(e);
         if (e.Handled) return;
 
+        bool ctrlOrCmd = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        if (ctrlOrCmd && e.Key == Key.G && !e.KeyModifiers.HasFlag(KeyModifiers.Alt) && _hexSectionHost.IsVisible)
+        {
+            e.Handled = true;
+            _ = ShowGoToHexLineDialogAsync();
+            return;
+        }
+
         if (e.Key == Key.F7 && _hexSectionHost.IsVisible)
         {
             _ = ScanAndJumpToDiffOffsetAsync(forward: !e.KeyModifiers.HasFlag(KeyModifiers.Shift));
             e.Handled = true;
+        }
+    }
+
+    private async Task ShowGoToHexLineDialogAsync()
+    {
+        long maxSize = _maxLength > 0 ? _maxLength : Math.Max(_leftLength, _rightLength);
+        int totalRows = (int)Math.Clamp((maxSize + BytesPerRow - 1) / BytesPerRow, 1, int.MaxValue);
+        int currentRow = (int)Math.Clamp(_currentPageBaseOffset / BytesPerRow + 1, 1, totalRows);
+
+        var dlg = new GoToLineDialog(currentRow, totalRows, $"行号 (每行 {BytesPerRow} 字节，1 - {totalRows}):", "跳转行");
+        var result = await dlg.ShowDialog<int?>(this);
+        if (result.HasValue)
+        {
+            long targetOffset = (long)(result.Value - 1) * BytesPerRow;
+            LoadHexPageAt(targetOffset);
         }
     }
 

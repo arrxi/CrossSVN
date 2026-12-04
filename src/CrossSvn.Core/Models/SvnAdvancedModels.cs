@@ -121,6 +121,21 @@ public sealed class SvnExternalItem
     }
 }
 
+public enum BlameWhitespaceMode
+{
+    Compare,
+    IgnoreSpaceChange,
+    IgnoreAllSpace
+}
+
+public sealed record BlameOptions(
+    string StartRevision = "1",
+    string EndRevision = "HEAD",
+    bool IgnoreEolStyle = true,
+    BlameWhitespaceMode WhitespaceMode = BlameWhitespaceMode.Compare,
+    bool IncludeMergeHistory = false,
+    bool OpenInTextEditor = false);
+
 public sealed record BlameLineEntry(
     int LineNumber,
     long? Revision,
