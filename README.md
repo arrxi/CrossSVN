@@ -55,6 +55,7 @@ CrossSVN 底层调用标准 Subversion（`svn`）命令行内核执行版本控�
 1. 双击运行 `CrossSVN-Setup-osx-arm64.pkg`（M 系列芯片）或 `CrossSVN-Setup-osx-x64.pkg`（Intel 芯片），将应用安装至 `/Applications/CrossSVN.app`（或在 Mac 本机使用 `./scripts/pack-macos-app.sh osx-arm64 --install` 构建部署以嵌入原生 Swift `FinderSync` 扩展）。
 2. 首次启动 **CrossSVN** 后，前往 **「系统设置 -> 通用 -> 登录项与扩展 -> 访达扩展（Finder Extensions）」**，勾选启用 **CrossSVN**。
 3. 启用后即可在访达（Finder）中直接查看受控文件状态角标，并在文件、文件夹或目录空白处右键使用动态菜单。
+4. **便捷卸载**：点击顶部菜单 **`CrossSVN -> 卸载 CrossSVN...`**（或控制中心 **「🗑️ 彻底卸载 CrossSVN...」**），也可直接将 `/Applications/CrossSVN.app` 拖入废纸篓（后台守护与自启项会自动清理）。
 
 ### Linux（`linux-x64`）
 - **Debian / Ubuntu 安装包（推荐，自动关联 `subversion` 与 `python3-nautilus`）**：
@@ -75,6 +76,7 @@ CrossSVN 底层调用标准 Subversion（`svn`）命令行内核执行版本控�
   # Cinnamon Nemo（未装 nemo-python 时亦自带原生 .nemo_action 级联菜单）
   sudo apt update && sudo apt install -y nemo-python && nemo -q
   ```
+- **便捷卸载**：可在软件控制中心点击 **「🗑️ 彻底卸载 CrossSVN...」**、在应用菜单/桌面图标上**右键点击「卸载 CrossSVN」**，或通过系统软件中心 / `crosssvn-uninstall` 一键卸载。
 
 ---
 

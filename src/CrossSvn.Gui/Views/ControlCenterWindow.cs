@@ -361,6 +361,12 @@ public sealed class ControlCenterWindow : Window
             await UiKit.ShowInfoAsync(this, "卸载完成", msg);
         });
 
+        var fullUninstallAppBtn = UiKit.MakeButton("🗑️ 彻底卸载 CrossSVN...", async (_, _) =>
+        {
+            await App.OpenAppUninstallerAsync(this);
+        });
+        fullUninstallAppBtn.Foreground = UiKit.ThemeBrush("DangerTextBrush", "#DC2626");
+
         return new StackPanel
         {
             Margin = new Thickness(12),
@@ -372,7 +378,7 @@ public sealed class ControlCenterWindow : Window
                 new WrapPanel
                 {
                     Orientation = Orientation.Horizontal,
-                    Children = { recheckBtn, Gap(), installShellBtn, Gap(), installOverlayBtn, Gap(), _yieldToTortoiseBtn, Gap(), uninstallOverlayBtn, Gap(), uninstallShellBtn }
+                    Children = { recheckBtn, Gap(), installShellBtn, Gap(), installOverlayBtn, Gap(), _yieldToTortoiseBtn, Gap(), uninstallOverlayBtn, Gap(), uninstallShellBtn, Gap(), fullUninstallAppBtn }
                 }
             }
         };

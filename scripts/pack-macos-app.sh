@@ -64,9 +64,16 @@ fi
 
 echo "==> 正在卸载 CrossSVN ($APP_BUNDLE)..."
 [ -x "$BIN_DIR/xsvn-daemon" ] && "$BIN_DIR/xsvn-daemon" --uninstall-menu >/dev/null 2>&1 || true
+[ -x "$BIN_DIR/xsvn-daemon" ] && "$BIN_DIR/xsvn-daemon" --uninstall-overlays "$BIN_DIR" >/dev/null 2>&1 || true
+pkill -f "$BIN_DIR/xsvn-daemon" >/dev/null 2>&1 || true
+pkgutil --forget io.crosssvn.desktop >/dev/null 2>&1 || true
 rm -rf "$HOME/Library/Services/CrossSVN - "*.workflow >/dev/null 2>&1 || true
-rm -f /usr/local/bin/CrossSVN /usr/local/bin/crosssvn /usr/local/bin/xsvn-gui /usr/local/bin/xsubwcrev /usr/local/bin/crosssvn-uninstall 2>/dev/null || true
+rm -f /usr/local/bin/CrossSVN /usr/local/bin/crosssvn /usr/local/bin/xsvn-gui /usr/local/bin/xsvn-daemon /usr/local/bin/xsubwcrev /usr/local/bin/crosssvn-uninstall 2>/dev/null || true
 rm -f "$HOME/.local/bin/CrossSVN" "$HOME/.local/bin/crosssvn" "$HOME/.local/bin/xsvn-gui" "$HOME/.local/bin/xsvn-daemon" "$HOME/.local/bin/xsubwcrev" "$HOME/.local/bin/crosssvn-uninstall" 2>/dev/null || true
+rm -f "$HOME/.crosssvn/ipc.sock" "$HOME/.crosssvn/ipc.port" 2>/dev/null || true
+if [ "${1:-}" = "--purge" ] || [ "${2:-}" = "--purge" ]; then
+    rm -rf "$HOME/.crosssvn" 2>/dev/null || true
+fi
 rm -rf "$HOME/Desktop/CrossSVN.app" 2>/dev/null || true
 ( sleep 1; rm -rf "$APP_BUNDLE" ) >/dev/null 2>&1 &
 echo "✓ CrossSVN 卸载完成！"

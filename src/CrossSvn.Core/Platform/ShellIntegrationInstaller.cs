@@ -681,6 +681,14 @@ public static class ShellIntegrationInstaller
                 }
                 if (!File.Exists(daemonExe)) return;
                 Directory.CreateDirectory(agentsDir);
+                var escapedDaemonSh = daemonExe.Replace("'", "'\\''");
+                var selfHealingMacCmd =
+                    $"if [ -x '{escapedDaemonSh}' ]; then exec '{escapedDaemonSh}' --background; " +
+                    "else /usr/bin/pluginkit -e ignore -i io.crosssvn.desktop.findersync >/dev/null 2>&1 || true; " +
+                    "rm -f \"$HOME/Library/LaunchAgents/io.crosssvn.daemon.plist\" " +
+                    "\"$HOME/.local/bin/CrossSVN\" \"$HOME/.local/bin/crosssvn\" \"$HOME/.local/bin/xsvn-gui\" " +
+                    "\"$HOME/.local/bin/xsvn-daemon\" \"$HOME/.local/bin/xsubwcrev\" \"$HOME/.local/bin/crosssvn-uninstall\" " +
+                    "\"$HOME/.crosssvn/ipc.sock\" \"$HOME/.crosssvn/ipc.port\" 2>/dev/null || true; fi";
                 var plist = $"""
                     <?xml version="1.0" encoding="UTF-8"?>
                     <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -690,8 +698,9 @@ public static class ShellIntegrationInstaller
                         <string>io.crosssvn.daemon</string>
                         <key>ProgramArguments</key>
                         <array>
-                            <string>{SecurityElement.Escape(daemonExe)}</string>
-                            <string>--background</string>
+                            <string>/bin/sh</string>
+                            <string>-c</string>
+                            <string>{SecurityElement.Escape(selfHealingMacCmd)}</string>
                         </array>
                         <key>RunAtLoad</key>
                         <true/>
@@ -713,17 +722,95 @@ public static class ShellIntegrationInstaller
             }
             if (!File.Exists(daemonExe)) return;
             Directory.CreateDirectory(autostartDir);
+            var escapedLinuxDaemon = daemonExe.Replace("'", "'\\''");
             var content = $"""
                 [Desktop Entry]
                 Type=Application
                 Name=CrossSVN Cache Daemon
                 Comment=Background SVN Working Copy Status Badge Daemon
-                Exec="{daemonExe}" --background
+                Exec=/bin/sh -c "if [ -x '{escapedLinuxDaemon}' ]; then exec '{escapedLinuxDaemon}' --background; else rm -f \"$HOME/.config/autostart/crosssvn-daemon.desktop\"; fi"
                 Terminal=false
                 Hidden=false
                 X-GNOME-Autostart-enabled=true
                 """.Replace("\r\n", "\n");
             File.WriteAllText(desktopFile, content, new UTF8Encoding(false));
+        }
+        catch
+        {
+        }
+    }
+
+    public static bool IsUnixInstallRemovedOrTrashed(
+        string startupDaemonExePath,
+        string? overrideHomeDir = null,
+        bool? simulateMacPlatform = null)
+    {
+        if (string.IsNullOrWhiteSpace(startupDaemonExePath))
+            return false;
+
+        var norm = startupDaemonExePath.Replace('\\', '/');
+        if (norm.Contains("/.Trash/", StringComparison.OrdinalIgnoreCase) ||
+            norm.Contains("/.local/share/Trash/", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (File.Exists(startupDaemonExePath))
+            return false;
+
+        bool isMac = simulateMacPlatform ?? RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
+        if (isMac)
+        {
+            var home = overrideHomeDir ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            // If user moved CrossSVN.app from ~/Downloads into /Applications or ~/Applications, keep running!
+            if (File.Exists("/Applications/CrossSVN.app/Contents/MacOS/xsvn-daemon") ||
+                File.Exists(Path.Combine(home, "Applications", "CrossSVN.app", "Contents", "MacOS", "xsvn-daemon")))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static void CleanupOrphanedUnixUserArtifacts(string? overrideHomeDir = null)
+    {
+        try
+        {
+            var home = overrideHomeDir ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (overrideHomeDir is null)
+            {
+                UninstallCurrentUserContextMenu();
+                UninstallIconOverlays(allowElevationPrompt: false);
+            }
+
+            foreach (var staleFile in new[]
+                     {
+                         Path.Combine(home, "Library", "LaunchAgents", "io.crosssvn.daemon.plist"),
+                         Path.Combine(home, ".config", "autostart", "crosssvn-daemon.desktop"),
+                         Path.Combine(home, ".local", "share", "applications", "crosssvn.desktop"),
+                         Path.Combine(home, ".crosssvn", "ipc.sock"),
+                         Path.Combine(home, ".crosssvn", "ipc.port")
+                     })
+            {
+                try { if (File.Exists(staleFile)) File.Delete(staleFile); } catch { }
+            }
+
+            var localBin = Path.Combine(home, ".local", "bin");
+            if (Directory.Exists(localBin))
+            {
+                foreach (var linkName in new[] { "CrossSVN", "crosssvn", "xsvn-gui", "xsvn-daemon", "xsubwcrev", "crosssvn-uninstall" })
+                {
+                    try
+                    {
+                        var p = Path.Combine(localBin, linkName);
+                        var fi = new FileInfo(p);
+                        if (fi.LinkTarget is not null && !File.Exists(p))
+                            fi.Delete();
+                    }
+                    catch { }
+                }
+            }
         }
         catch
         {

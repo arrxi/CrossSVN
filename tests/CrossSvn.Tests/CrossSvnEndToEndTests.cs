@@ -1277,6 +1277,68 @@ public sealed class CrossSvnEndToEndTests : IDisposable
         Assert.True(envAfterSo.HasNautilusPythonBridge);
     }
 
+    [Fact]
+    public void UnixEasyUninstall_DesktopAction_SafetyGuard_And_MacTrashSelfCleanup()
+    {
+        // 1. Verify Linux .desktop entry contains localized right-click [Desktop Action Uninstall]
+        var desktopText = CrossSvn.Gui.Views.SetupWizardWindow.BuildLinuxDesktopEntry(
+            "/opt/crosssvn/CrossSVN",
+            "/opt/crosssvn/app.png",
+            "/opt/crosssvn");
+        Assert.Contains("Actions=Uninstall;", desktopText);
+        Assert.Contains("[Desktop Action Uninstall]", desktopText);
+        Assert.Contains("Name[zh_CN]=卸载 CrossSVN", desktopText);
+        Assert.Contains("--command uninstall-wizard --path \"/opt/crosssvn\"", desktopText);
+
+        // 2. Verify uninstall directory safety fence blocks system/user roots while allowing CrossSVN directories
+        var realHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Assert.False(CrossSvn.Gui.Views.SetupWizardWindow.IsSafeInstallDirectoryToRemove(realHome));
+        Assert.False(CrossSvn.Gui.Views.SetupWizardWindow.IsSafeInstallDirectoryToRemove(Path.Combine(realHome, "Desktop")));
+        Assert.True(CrossSvn.Gui.Views.SetupWizardWindow.IsSafeInstallDirectoryToRemove(Path.Combine(_tempRoot, "CrossSVN")));
+        Assert.True(CrossSvn.Gui.Views.SetupWizardWindow.IsSafeInstallDirectoryToRemove(Path.Combine(_tempRoot, "CrossSVN.app")));
+
+        // 3. Verify macOS Drag-to-Trash detection & orphaned user artifact auto-cleanup
+        var fakeMacHome = Path.Combine(_tempRoot, "fake_mac_home");
+        var launchAgentsDir = Path.Combine(fakeMacHome, "Library", "LaunchAgents");
+        var crossSvnDataDir = Path.Combine(fakeMacHome, ".crosssvn");
+        Directory.CreateDirectory(launchAgentsDir);
+        Directory.CreateDirectory(crossSvnDataDir);
+
+        var plistPath = Path.Combine(launchAgentsDir, "io.crosssvn.daemon.plist");
+        var sockPath = Path.Combine(crossSvnDataDir, "ipc.sock");
+        var keepConfigPath = Path.Combine(crossSvnDataDir, "config.json");
+        File.WriteAllText(plistPath, "<plist/>");
+        File.WriteAllText(sockPath, "");
+        File.WriteAllText(keepConfigPath, "{}");
+
+        // Path inside ~/.Trash -> immediately detected as trashed
+        Assert.True(ShellIntegrationInstaller.IsUnixInstallRemovedOrTrashed(
+            "/Users/demo/.Trash/CrossSVN.app/Contents/MacOS/xsvn-daemon",
+            fakeMacHome,
+            simulateMacPlatform: true));
+
+        // Missing original ~/Downloads path while moved into ~/Applications/CrossSVN.app -> NOT uninstalled!
+        var movedDaemonPath = Path.Combine(fakeMacHome, "Applications", "CrossSVN.app", "Contents", "MacOS", "xsvn-daemon");
+        Directory.CreateDirectory(Path.GetDirectoryName(movedDaemonPath)!);
+        File.WriteAllBytes(movedDaemonPath, [0xCF, 0xFA, 0xED, 0xFE]);
+        Assert.False(ShellIntegrationInstaller.IsUnixInstallRemovedOrTrashed(
+            Path.Combine(fakeMacHome, "Downloads", "CrossSVN.app", "Contents", "MacOS", "xsvn-daemon"),
+            fakeMacHome,
+            simulateMacPlatform: true));
+
+        // Once ~/Applications/CrossSVN.app is also deleted/trashed -> detected as uninstalled & auto-cleans plist/sock while preserving config.json!
+        File.Delete(movedDaemonPath);
+        Assert.True(ShellIntegrationInstaller.IsUnixInstallRemovedOrTrashed(
+            movedDaemonPath,
+            fakeMacHome,
+            simulateMacPlatform: true));
+
+        ShellIntegrationInstaller.CleanupOrphanedUnixUserArtifacts(fakeMacHome);
+        Assert.False(File.Exists(plistPath));
+        Assert.False(File.Exists(sockPath));
+        Assert.True(File.Exists(keepConfigPath));
+    }
+
     private sealed class SyncProgress(Action<SvnProgressEvent> onReport) : IProgress<SvnProgressEvent>
     {
         public void Report(SvnProgressEvent value) => onReport(value);

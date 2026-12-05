@@ -277,7 +277,89 @@ def _poll_tracked_badges():
     return True
 
 
+_hover_submenu_hook_installed = False
+_realize_hook_cb_ref = None
+
+
+def _enable_hover_cascading_context_menus():
+    """
+    Upgrade Nautilus GTK4 right-click context menus (selection_menu & background_menu)
+    from SLIDING stack pages (which require clicking 'CrossSVN' to open) to
+    Gtk.PopoverMenuFlags.NESTED cascading submenus (which open automatically on mouse hover).
+    """
+    global _hover_submenu_hook_installed, _realize_hook_cb_ref
+    if _hover_submenu_hook_installed:
+        return
+    _hover_submenu_hook_installed = True
+
+    try:
+        if gi.get_required_version("Gtk") is None:
+            gi.require_version("Gtk", "4.0")
+        from gi.repository import Gtk
+    except Exception:
+        return
+
+    nested_flag = getattr(getattr(Gtk, "PopoverMenuFlags", None), "NESTED", None)
+    popover_menu_cls = getattr(Gtk, "PopoverMenu", None)
+    widget_cls = getattr(Gtk, "Widget", None)
+    if nested_flag is None or popover_menu_cls is None or widget_cls is None:
+        return
+
+    try:
+        _ = popover_menu_cls.__gtype__
+    except Exception:
+        return
+
+    def _is_files_view_context_popover(widget) -> bool:
+        if not isinstance(widget, popover_menu_cls):
+            return False
+        parent = widget.get_parent()
+        if parent is None:
+            return False
+        pname = parent.__gtype__.name
+        return "FilesView" in pname or (pname.startswith("Nautilus") and "View" in pname)
+
+    def _upgrade_popover(popover):
+        try:
+            cur_flags = popover.get_flags()
+            if not (cur_flags & nested_flag):
+                popover.set_flags(cur_flags | nested_flag)
+        except Exception:
+            pass
+
+    def _on_widget_realize(widget, *_args):
+        try:
+            if _is_files_view_context_popover(widget):
+                _upgrade_popover(widget)
+        except Exception:
+            pass
+        return True
+
+    _realize_hook_cb_ref = _on_widget_realize
+    try:
+        GObject.add_emission_hook(widget_cls, "realize", _on_widget_realize)
+    except Exception:
+        return
+
+    try:
+        stack = list(Gtk.Window.list_toplevels())
+        while stack:
+            node = stack.pop()
+            if _is_files_view_context_popover(node):
+                _upgrade_popover(node)
+            child = node.get_first_child()
+            while child is not None:
+                stack.append(child)
+                child = child.get_next_sibling()
+    except Exception:
+        pass
+
+
 class CrossSvnNautilusExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus.MenuProvider):
+    def __init__(self):
+        super().__init__()
+        _enable_hover_cascading_context_menus()
+
     def update_file_info(self, file_info):
         path = _file_to_local_path(file_info)
         if not path or not _is_inside_svn_wc(path):
@@ -319,6 +401,7 @@ class CrossSvnNautilusExtension(GObject.GObject, Nautilus.InfoProvider, Nautilus
         return self._build_dynamic_menus("CrossSVN::Background", [path])
 
     def _build_dynamic_menus(self, name_prefix: str, paths: list) -> list:
+        _enable_hover_cascading_context_menus()
         if any("/.svn/" in p or p.endswith("/.svn") for p in paths):
             return []
 

@@ -144,8 +144,8 @@ public static class DialogRouter
             GuiCommandKind.ProjectMonitor => new ProjectMonitorWindow(),
             GuiCommandKind.RepoMaintenance => new RepoMaintenanceWindow(options.PrimaryPath),
             GuiCommandKind.Settings => new ControlCenterWindow(initialTabIndex: 2),
-            GuiCommandKind.SetupWizard => new SetupWizardWindow(options.PrimaryPath, isUninstallMode: false),
-            GuiCommandKind.UninstallWizard => new SetupWizardWindow(options.PrimaryPath, isUninstallMode: true),
+            GuiCommandKind.SetupWizard => new SetupWizardWindow(options.Paths.Count > 0 ? options.Paths[0] : string.Empty, isUninstallMode: false),
+            GuiCommandKind.UninstallWizard => new SetupWizardWindow(options.Paths.Count > 0 ? options.Paths[0] : string.Empty, isUninstallMode: true),
             _ => new ControlCenterWindow()
         };
     }

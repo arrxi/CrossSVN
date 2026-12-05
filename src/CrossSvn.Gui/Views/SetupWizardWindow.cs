@@ -75,8 +75,8 @@ public sealed class SetupWizardWindow : Window
 
         var version = GetAppVersion();
         Title = isUninstallMode ? $"卸载 {AppName}" : $"{AppName} v{version} 安装向导";
-        Width = isUninstallMode ? 520 : 640;
-        Height = isUninstallMode ? 270 : 475;
+        Width = isUninstallMode ? 540 : 640;
+        Height = isUninstallMode ? 315 : 475;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
@@ -296,9 +296,15 @@ public sealed class SetupWizardWindow : Window
     {
         var statusText = new TextBlock
         {
-            Text = $"即将从以下位置卸载 {AppName}，并清理桌面快捷方式、右键菜单及用户 PATH 软链：\n{_sourceOrTargetPath}\n（您的 SVN 工作副本与 ~/.crosssvn 个人配置不会被删除）",
+            Text = $"即将从以下位置卸载 {AppName}，并清理桌面快捷方式、右键菜单、状态角标及命令行软链：\n{_sourceOrTargetPath}\n（您的本地 SVN 工作副本代码绝不会被修改或删除）",
             TextWrapping = TextWrapping.Wrap,
             LineHeight = 20
+        };
+
+        var purgeDataCheck = new CheckBox
+        {
+            Content = "同时清理个人配置、已存凭据与本地 SQLite 缓存 (~/.crosssvn)",
+            IsChecked = false
         };
 
         var bar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 16, IsVisible = false };
@@ -310,18 +316,23 @@ public sealed class SetupWizardWindow : Window
         {
             if (_step == 2)
             {
-                Close();
+                if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime life)
+                    life.Shutdown(0);
+                else
+                    Close();
                 return;
             }
 
             _isBusy = true;
             _btnPrimary.IsEnabled = false;
             _btnCancel.IsEnabled = false;
+            purgeDataCheck.IsEnabled = false;
             bar.IsVisible = true;
+            bool purgeUserData = purgeDataCheck.IsChecked == true;
 
             try
             {
-                await Task.Run(() => PerformUninstall(_sourceOrTargetPath, (pct, msg) =>
+                var summaryMsg = await Task.Run(() => PerformUninstall(_sourceOrTargetPath, purgeUserData, (pct, msg) =>
                 {
                     Dispatcher.UIThread.Post(() =>
                     {
@@ -333,8 +344,9 @@ public sealed class SetupWizardWindow : Window
                 _isBusy = false;
                 _step = 2;
                 bar.Value = 100;
-                statusText.Text = "✓ CrossSVN 已从您的计算机成功卸载。";
-                _btnPrimary.Content = "完成";
+                purgeDataCheck.IsVisible = false;
+                statusText.Text = summaryMsg;
+                _btnPrimary.Content = "完成并退出";
                 _btnPrimary.IsEnabled = true;
                 _btnCancel.IsVisible = false;
             }
@@ -343,12 +355,13 @@ public sealed class SetupWizardWindow : Window
                 _isBusy = false;
                 _btnPrimary.IsEnabled = true;
                 _btnCancel.IsEnabled = true;
-                await UiKit.ShowInfoAsync(this, "卸载失败", $"卸载过程中发生错误：\n{ex.Message}");
+                purgeDataCheck.IsEnabled = true;
+                await UiKit.ShowInfoAsync(this, "卸载未完成", ex.Message);
             }
         });
         _btnPrimary.Padding = new Thickness(16, 6);
 
-        var header = BuildHeader($"卸载 {AppName} v{version}", "移除应用程序组件与外壳菜单集成");
+        var header = BuildHeader($"卸载 {AppName} v{version}", "一键移除应用程序组件、后台守护与系统外壳菜单集成");
         header[DockPanel.DockProperty] = Dock.Top;
 
         var footer = new Border
@@ -369,8 +382,8 @@ public sealed class SetupWizardWindow : Window
         var body = new StackPanel
         {
             Margin = new Thickness(20, 14),
-            Spacing = 14,
-            Children = { statusText, bar }
+            Spacing = 12,
+            Children = { statusText, purgeDataCheck, bar }
         };
 
         return new DockPanel { Children = { header, footer, body } };
@@ -568,7 +581,7 @@ public sealed class SetupWizardWindow : Window
         {
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var iconPng = Path.Combine(targetDir, "app.png");
-            var desktopEntry = BuildLinuxDesktopEntry(guiExe, iconPng);
+            var desktopEntry = BuildLinuxDesktopEntry(guiExe, iconPng, targetDir);
 
             if (createAppMenu)
             {
@@ -616,19 +629,20 @@ public sealed class SetupWizardWindow : Window
         report(100, "安装完成！");
     }
 
-    private void PerformUninstall(string rawInstallDir, Action<int, string> report)
+    private string PerformUninstall(string rawInstallDir, bool purgeUserData, Action<int, string> report)
     {
         var installDir = Path.GetFullPath(rawInstallDir);
-        report(12, "正在停止运行中的后台服务...");
+        report(12, "正在停止运行中的后台守护进程...");
         StopOtherProcessesInTarget(installDir);
+        StopCurrentUserDaemonsSafe();
 
-        report(35, "正在移除文件管理器右键菜单与状态角标扩展...");
+        report(32, "正在移除文件管理器右键菜单与状态角标扩展...");
         ShellIntegrationInstaller.UninstallCurrentUserContextMenu();
         var binDir = _isMac ? Path.Combine(installDir, "Contents", "MacOS") : installDir;
         ShellIntegrationInstaller.UninstallIconOverlays(binDir, allowElevationPrompt: false);
 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        report(55, "正在清理桌面与应用菜单快捷方式...");
+        report(50, "正在清理桌面与应用菜单快捷方式...");
         if (_isMac)
         {
             TryDeleteLinkOrFile(Path.Combine(home, "Desktop", "CrossSVN.app"));
@@ -636,16 +650,63 @@ public sealed class SetupWizardWindow : Window
         else
         {
             TryDeleteLinkOrFile(Path.Combine(home, ".local", "share", "applications", "crosssvn.desktop"));
+            TryDeleteLinkOrFile(Path.Combine(home, "Desktop", "CrossSVN.desktop"));
+            TryDeleteLinkOrFile(Path.Combine(home, "桌面", "CrossSVN.desktop"));
             var deskDir = ResolveLinuxDesktopDir(home);
             TryDeleteLinkOrFile(Path.Combine(deskDir, "CrossSVN.desktop"));
         }
 
-        report(75, "正在移除 ~/.local/bin 命令行软链...");
+        report(65, "正在移除用户命令行软链...");
         ConfigureUnixUserPathSymlinks(binDir, install: false);
 
-        report(90, "正在调度清理应用程序目录...");
-        ScheduleDeferredDirectoryCleanup(installDir);
+        if (IsInsideSourceRepositoryBuildDir(installDir))
+        {
+            if (purgeUserData)
+                PurgeCrossSvnUserDataDir(home);
+            ReloadLinuxFileManagersAfterUninstall();
+            report(100, "已完成扩展清理！");
+            return $"✓ 已清理右键菜单、状态角标、后台自启与快捷方式！\n（检测到当前运行于源码开发构建目录 {installDir}，已自动保护源码构建目录不被删除）";
+        }
+
+        if (!IsSafeInstallDirectoryToRemove(installDir))
+        {
+            throw new InvalidOperationException($"安全保护已拦截目录删除：目标路径 \"{installDir}\" 不是独立的 CrossSVN 安装目录。");
+        }
+
+        if (_isMac)
+        {
+            report(82, "正在移除 macOS 应用程序包与系统命令行软链...");
+            UninstallMacOsApplicationBundle(installDir);
+        }
+        else if (IsLinuxDebPackageInstalledAt(installDir))
+        {
+            report(82, "正在请求管理员授权卸载系统软件包 (crosssvn)...");
+            UninstallLinuxDebSystemPackage();
+        }
+        else
+        {
+            report(85, "正在移除应用程序安装目录...");
+            UninstallLinuxDirectoryInstall(installDir);
+        }
+
+        if (!_isMac)
+            ReloadLinuxFileManagersAfterUninstall();
+
+        if (purgeUserData)
+        {
+            report(95, "正在清理 ~/.crosssvn 个人配置与本地缓存...");
+            PurgeCrossSvnUserDataDir(home);
+        }
+        else
+        {
+            TryDeleteLinkOrFile(Path.Combine(home, ".crosssvn", "ipc.sock"));
+            TryDeleteLinkOrFile(Path.Combine(home, ".crosssvn", "ipc.port"));
+        }
+
         report(100, "卸载已完成！");
+        return purgeUserData
+            ? "✓ CrossSVN 及个人配置缓存 (~/.crosssvn) 已从您的计算机彻底卸载。"
+            : "✓ CrossSVN 已从您的计算机成功卸载（已为您保留本地工作副本与 ~/.crosssvn 配置）。";
     }
 
     private static void WriteStandaloneUninstallerScript(string binDir, string installDir)
@@ -667,8 +728,14 @@ public sealed class SetupWizardWindow : Window
 
             echo "==> 正在卸载 CrossSVN ($INSTALL_DIR)..."
             [ -x "$DAEMON_BIN" ] && "$DAEMON_BIN" --uninstall-menu >/dev/null 2>&1 || true
+            [ -x "$DAEMON_BIN" ] && "$DAEMON_BIN" --uninstall-overlays "$INSTALL_DIR" >/dev/null 2>&1 || true
+            pkill -f "$DAEMON_BIN" >/dev/null 2>&1 || true
             rm -f "$HOME/.local/bin/CrossSVN" "$HOME/.local/bin/crosssvn" "$HOME/.local/bin/xsvn-gui" "$HOME/.local/bin/xsvn-daemon" "$HOME/.local/bin/xsubwcrev" "$HOME/.local/bin/crosssvn-uninstall"
-            rm -f "$HOME/.local/share/applications/crosssvn.desktop" "$HOME/Desktop/CrossSVN.desktop" "$HOME/Desktop/CrossSVN.app"
+            rm -f "$HOME/.local/share/applications/crosssvn.desktop" "$HOME/Desktop/CrossSVN.desktop" "$HOME/桌面/CrossSVN.desktop" "$HOME/Desktop/CrossSVN.app"
+            rm -f "$HOME/.crosssvn/ipc.sock" "$HOME/.crosssvn/ipc.port" 2>/dev/null || true
+            if [ "${1:-}" = "--purge" ] || [ "${2:-}" = "--purge" ]; then
+                rm -rf "$HOME/.crosssvn" 2>/dev/null || true
+            fi
             ( sleep 1; rm -rf "$INSTALL_DIR" ) >/dev/null 2>&1 &
             echo "✓ CrossSVN 卸载完成！"
             """.Replace("\r\n", "\n");
@@ -811,7 +878,11 @@ public sealed class SetupWizardWindow : Window
     private static string ResolveInitialSourceOrTarget(string rawPath, bool isUninstallMode)
     {
         if (!string.IsNullOrWhiteSpace(rawPath) && Directory.Exists(rawPath))
-            return Path.GetFullPath(rawPath);
+        {
+            var candidate = Path.GetFullPath(rawPath);
+            if (!isUninstallMode || IsSafeInstallDirectoryToRemove(candidate))
+                return candidate;
+        }
 
         var baseDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         if (isUninstallMode && RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
@@ -823,6 +894,237 @@ public sealed class SetupWizardWindow : Window
                 return bundle;
         }
         return baseDir;
+    }
+
+    public static bool IsSafeInstallDirectoryToRemove(string rawPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath))
+            return false;
+
+        var norm = Path.GetFullPath(rawPath).TrimEnd('/', '\\');
+        if (string.IsNullOrEmpty(norm))
+            return false;
+
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('/', '\\');
+        string[] forbiddenExact =
+        [
+            "/", "/usr", "/usr/bin", "/usr/local", "/usr/local/bin", "/usr/share",
+            "/bin", "/sbin", "/etc", "/var", "/opt", "/tmp", "/home", "/Users",
+            "/Applications", "/System", "/Library",
+            home,
+            $"{home}/Desktop", $"{home}/桌面", $"{home}/Applications", $"{home}/.local", $"{home}/.local/share"
+        ];
+        foreach (var f in forbiddenExact)
+        {
+            if (!string.IsNullOrEmpty(f) && string.Equals(norm, f, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        var leaf = Path.GetFileName(norm);
+        if (leaf.Contains("crosssvn", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return File.Exists(Path.Combine(norm, "CrossSVN")) ||
+               File.Exists(Path.Combine(norm, "Contents", "MacOS", "CrossSVN"));
+    }
+
+    private static bool IsInsideSourceRepositoryBuildDir(string dir)
+    {
+        try
+        {
+            var probe = dir;
+            for (int i = 0; i < 6 && !string.IsNullOrEmpty(probe); i++)
+            {
+                if (File.Exists(Path.Combine(probe, "CrossSvn.sln")) ||
+                    File.Exists(Path.Combine(probe, "CrossSvn.Gui.csproj")))
+                    return true;
+                probe = Path.GetDirectoryName(probe);
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static bool IsLinuxDebPackageInstalledAt(string installDir)
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            return false;
+        var norm = installDir.TrimEnd('/');
+        return string.Equals(norm, "/opt/crosssvn", StringComparison.OrdinalIgnoreCase) &&
+               File.Exists("/var/lib/dpkg/info/crosssvn.list");
+    }
+
+    private static void UninstallLinuxDebSystemPackage()
+    {
+        const string purgeCmd = "DEBIAN_FRONTEND=noninteractive apt-get purge -y crosssvn || dpkg --purge crosssvn";
+        int exitCode = RunUnixElevatedShell(purgeCmd);
+        if (exitCode != 0 && File.Exists("/var/lib/dpkg/info/crosssvn.list"))
+        {
+            throw new InvalidOperationException(
+                "未完成管理员密码授权，系统软件包 (crosssvn) 尚未移除。\n" +
+                "请重新点击「确认卸载」并在系统弹窗中输入管理员密码，或在终端执行：\nsudo apt purge -y crosssvn");
+        }
+    }
+
+    private static void UninstallLinuxDirectoryInstall(string installDir)
+    {
+        var parentDir = Path.GetDirectoryName(installDir) ?? "/";
+        if (ShellIntegrationInstaller.IsCurrentProcessElevated() ||
+            (IsDirectoryWritable(parentDir) && (!Directory.Exists(installDir) || IsDirectoryWritable(installDir))))
+        {
+            ScheduleDeferredDirectoryCleanup(installDir);
+            return;
+        }
+
+        var escaped = installDir.Replace("'", "'\\''");
+        int rc = RunUnixElevatedShell($"rm -rf '{escaped}'");
+        if (rc != 0 && Directory.Exists(installDir))
+        {
+            throw new InvalidOperationException(
+                $"未完成管理员授权，目录 {installDir} 尚未移除。\n请重试并输入管理员密码，或在终端执行：sudo rm -rf \"{installDir}\"");
+        }
+    }
+
+    private static void UninstallMacOsApplicationBundle(string appBundleDir)
+    {
+        string[] usrLocalBins =
+        [
+            "/usr/local/bin/CrossSVN", "/usr/local/bin/crosssvn", "/usr/local/bin/xsvn-gui",
+            "/usr/local/bin/xsvn-daemon", "/usr/local/bin/xsubwcrev", "/usr/local/bin/crosssvn-uninstall"
+        ];
+        bool hasUsrLocalLinks = usrLocalBins.Any(p => File.Exists(p) || new FileInfo(p).LinkTarget is not null);
+        bool hasPkgReceipt = HasMacOsPkgReceipt("io.crosssvn.desktop");
+        var parentDir = Path.GetDirectoryName(appBundleDir) ?? "/Applications";
+        bool canWriteDirectly = IsDirectoryWritable(parentDir) && (!Directory.Exists(appBundleDir) || IsDirectoryWritable(appBundleDir));
+
+        if (canWriteDirectly && !hasPkgReceipt && (!hasUsrLocalLinks || IsDirectoryWritable("/usr/local/bin")))
+        {
+            foreach (var link in usrLocalBins)
+                TryDeleteLinkOrFile(link);
+            ScheduleDeferredDirectoryCleanup(appBundleDir);
+            return;
+        }
+
+        var escapedBundle = appBundleDir.Replace("'", "'\\''");
+        var shellCmd =
+            "rm -f /usr/local/bin/CrossSVN /usr/local/bin/crosssvn /usr/local/bin/xsvn-gui /usr/local/bin/xsvn-daemon /usr/local/bin/xsubwcrev /usr/local/bin/crosssvn-uninstall; " +
+            "pkgutil --forget io.crosssvn.desktop >/dev/null 2>&1 || true; " +
+            $"rm -rf '{escapedBundle}'";
+        var appleScriptEscaped = shellCmd.Replace("\\", "\\\\").Replace("\"", "\\\"");
+
+        var psi = new ProcessStartInfo("/usr/bin/osascript")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        psi.ArgumentList.Add("-e");
+        psi.ArgumentList.Add($"do shell script \"{appleScriptEscaped}\" with administrator privileges");
+        using var proc = Process.Start(psi);
+        proc?.WaitForExit(120_000);
+        if (proc?.ExitCode != 0 && Directory.Exists(appBundleDir))
+        {
+            throw new InvalidOperationException(
+                $"未完成 macOS 管理员密码授权，应用程序 ({appBundleDir}) 尚未移除。\n您也可以直接将访达「应用程序」中的 CrossSVN 拖入废纸篓完成卸载。");
+        }
+    }
+
+    private static bool HasMacOsPkgReceipt(string pkgId)
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) return false;
+        try
+        {
+            var psi = new ProcessStartInfo("/usr/sbin/pkgutil")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            psi.ArgumentList.Add("--pkg-info");
+            psi.ArgumentList.Add(pkgId);
+            using var p = Process.Start(psi);
+            p?.WaitForExit(2000);
+            return p?.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static int RunUnixElevatedShell(string shellCommand)
+    {
+        try
+        {
+            ProcessStartInfo psi;
+            if (ShellIntegrationInstaller.IsCurrentProcessElevated())
+            {
+                psi = new ProcessStartInfo("/bin/sh")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                psi.ArgumentList.Add("-c");
+                psi.ArgumentList.Add(shellCommand);
+            }
+            else
+            {
+                psi = new ProcessStartInfo("pkexec")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                psi.ArgumentList.Add("/bin/sh");
+                psi.ArgumentList.Add("-c");
+                psi.ArgumentList.Add(shellCommand);
+            }
+            using var p = Process.Start(psi);
+            if (p is null) return -1;
+            p.WaitForExit(180_000);
+            return p.ExitCode;
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
+    private static void StopCurrentUserDaemonsSafe()
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return;
+        try
+        {
+            foreach (var p in Process.GetProcessesByName("xsvn-daemon"))
+            {
+                using (p)
+                {
+                    if (p.Id == Environment.ProcessId) continue;
+                    try { p.Kill(); p.WaitForExit(1500); } catch { }
+                }
+            }
+        }
+        catch { }
+    }
+
+    private static void ReloadLinuxFileManagersAfterUninstall()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) return;
+        RunToolSilent("nautilus", ["-q"]);
+        RunToolSilent("nemo", ["-q"]);
+    }
+
+    private static void PurgeCrossSvnUserDataDir(string home)
+    {
+        try { AppRuntime.Instance.Cache.Dispose(); } catch { }
+        try
+        {
+            var dataDir = Path.Combine(home, ".crosssvn");
+            if (Directory.Exists(dataDir))
+                Directory.Delete(dataDir, recursive: true);
+        }
+        catch { }
     }
 
     private static bool DetectSvnCli(out string version)
@@ -856,8 +1158,12 @@ public sealed class SetupWizardWindow : Window
         return false;
     }
 
-    private static string BuildLinuxDesktopEntry(string guiExePath, string iconPath)
+    public static string BuildLinuxDesktopEntry(string guiExePath, string iconPath, string? installDir = null)
     {
+        var uninsExec = !string.IsNullOrWhiteSpace(installDir)
+            ? $"\"{guiExePath}\" --command uninstall-wizard --path \"{installDir}\""
+            : $"\"{guiExePath}\" --command uninstall-wizard";
+
         return $"""
             [Desktop Entry]
             Version=1.0
@@ -870,6 +1176,14 @@ public sealed class SetupWizardWindow : Window
             Categories=Development;RevisionControl;
             MimeType=x-scheme-handler/tsvncmd;x-scheme-handler/xsvncmd;
             StartupWMClass=CrossSVN
+            Actions=Uninstall;
+
+            [Desktop Action Uninstall]
+            Name=Uninstall CrossSVN
+            Name[zh_CN]=卸载 CrossSVN
+            Name[zh_TW]=解除安裝 CrossSVN
+            Exec={uninsExec}
+            Icon=user-trash
             """.Replace("\r\n", "\n") + "\n";
     }
 

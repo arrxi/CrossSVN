@@ -599,8 +599,14 @@ if [ "\${1:-}" != "--silent" ] && [ "\${1:-}" != "-q" ] && [ -x "\$INSTALL_DIR/C
 fi
 echo "==> 正在卸载 CrossSVN (\$INSTALL_DIR)..."
 [ -x "\$INSTALL_DIR/xsvn-daemon" ] && "\$INSTALL_DIR/xsvn-daemon" --uninstall-menu >/dev/null 2>&1 || true
+[ -x "\$INSTALL_DIR/xsvn-daemon" ] && "\$INSTALL_DIR/xsvn-daemon" --uninstall-overlays "\$INSTALL_DIR" >/dev/null 2>&1 || true
+pkill -f "\$INSTALL_DIR/xsvn-daemon" >/dev/null 2>&1 || true
 rm -f "\$HOME/.local/bin/CrossSVN" "\$HOME/.local/bin/crosssvn" "\$HOME/.local/bin/xsvn-gui" "\$HOME/.local/bin/xsvn-daemon" "\$HOME/.local/bin/xsubwcrev" "\$HOME/.local/bin/crosssvn-uninstall"
 rm -f "\$HOME/.local/share/applications/crosssvn.desktop" "\$HOME/Desktop/CrossSVN.desktop" "\$HOME/桌面/CrossSVN.desktop"
+rm -f "\$HOME/.crosssvn/ipc.sock" "\$HOME/.crosssvn/ipc.port" 2>/dev/null || true
+if [ "\${1:-}" = "--purge" ] || [ "\${2:-}" = "--purge" ]; then
+    rm -rf "\$HOME/.crosssvn" 2>/dev/null || true
+fi
 ( sleep 1; rm -rf "\$INSTALL_DIR" ) >/dev/null 2>&1 &
 echo "✓ CrossSVN 卸载完成！"
 UNINS_EOF
@@ -616,7 +622,15 @@ Terminal=false
 Type=Application
 Categories=Development;RevisionControl;
 MimeType=x-scheme-handler/tsvncmd;x-scheme-handler/xsvncmd;
-StartupWMClass=CrossSVN"
+StartupWMClass=CrossSVN
+Actions=Uninstall;
+
+[Desktop Action Uninstall]
+Name=Uninstall CrossSVN
+Name[zh_CN]=卸载 CrossSVN
+Name[zh_TW]=解除安裝 CrossSVN
+Exec=\"$TARGET_DIR/CrossSVN\" --command uninstall-wizard --path \"$TARGET_DIR\"
+Icon=user-trash"
 
 if [ "$NO_APP_MENU" -eq 0 ]; then
     echo "==> [2/5] 正在注册系统应用程序菜单快捷方式..."
@@ -737,11 +751,12 @@ Description: Cross-Platform Graphical SVN Client (TortoiseSVN alternative)
 #!/bin/sh
 set -e
 rm -f /usr/bin/xsvn-gui /opt/crosssvn/xsvn-gui 2>/dev/null || true
-chmod 755 /opt/crosssvn/CrossSVN /opt/crosssvn/xsvn-daemon /opt/crosssvn/xsubwcrev 2>/dev/null || true
+chmod 755 /opt/crosssvn/CrossSVN /opt/crosssvn/xsvn-daemon /opt/crosssvn/xsubwcrev /opt/crosssvn/uninstall-crosssvn 2>/dev/null || true
 ln -sf /opt/crosssvn/CrossSVN /usr/bin/CrossSVN
 ln -sf /opt/crosssvn/CrossSVN /usr/bin/crosssvn
 ln -sf /opt/crosssvn/xsvn-daemon /usr/bin/xsvn-daemon
 ln -sf /opt/crosssvn/xsubwcrev /usr/bin/xsubwcrev
+ln -sf /opt/crosssvn/uninstall-crosssvn /usr/bin/crosssvn-uninstall
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 fi
@@ -770,7 +785,40 @@ exit 0
         $prermText = @'
 #!/bin/sh
 set -e
-rm -f /usr/bin/CrossSVN /usr/bin/crosssvn /usr/bin/xsvn-gui /usr/bin/xsvn-daemon /usr/bin/xsubwcrev
+rm -f /usr/bin/CrossSVN /usr/bin/crosssvn /usr/bin/xsvn-gui /usr/bin/xsvn-daemon /usr/bin/xsubwcrev /usr/bin/crosssvn-uninstall
+rm -rf /usr/share/nautilus-python/extensions/__pycache__/crosssvn_nautilus* \
+       /usr/share/nemo-python/extensions/__pycache__/crosssvn_nemo* 2>/dev/null || true
+rmdir /usr/share/nautilus-python/extensions/__pycache__ \
+      /usr/share/nemo-python/extensions/__pycache__ 2>/dev/null || true
+
+if [ "${1:-remove}" = "remove" ] || [ "${1:-}" = "deconfigure" ]; then
+    pkill -f "/opt/crosssvn/xsvn-daemon" >/dev/null 2>&1 || true
+
+    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ] && [ -x "/opt/crosssvn/xsvn-daemon" ]; then
+        if command -v runuser >/dev/null 2>&1; then
+            runuser -u "$SUDO_USER" -- /opt/crosssvn/xsvn-daemon --uninstall-menu </dev/null >/dev/null 2>&1 || true
+        else
+            su -s /bin/sh "$SUDO_USER" -c '"/opt/crosssvn/xsvn-daemon" --uninstall-menu' </dev/null >/dev/null 2>&1 || true
+        fi
+    fi
+
+    # Also clean user-space menu/autostart artifacts across /home/* when uninstalled from Ubuntu App Center (where SUDO_USER is empty)
+    for uhome in /home/*; do
+        [ -d "$uhome" ] || continue
+        uname_owner="$(stat -c '%U' "$uhome" 2>/dev/null || true)"
+        if [ -n "$uname_owner" ] && [ "$uname_owner" != "root" ] && [ "$uname_owner" != "${SUDO_USER:-}" ] && [ -x "/opt/crosssvn/xsvn-daemon" ] && command -v runuser >/dev/null 2>&1; then
+            runuser -u "$uname_owner" -- /opt/crosssvn/xsvn-daemon --uninstall-menu </dev/null >/dev/null 2>&1 || true
+        fi
+        rm -rf "$uhome/.local/share/nautilus/scripts/CrossSVN" \
+               "$uhome/.local/share/nautilus-python/extensions/crosssvn_nautilus.py" \
+               "$uhome/.local/share/nemo/actions"/crosssvn_*.nemo_action \
+               "$uhome/.local/share/nemo/actions/crosssvn_invoke.sh" \
+               "$uhome/.local/share/nemo-python/extensions/crosssvn_nemo.py" \
+               "$uhome/.local/share/kio/servicemenus/crosssvn_dolphin.desktop" \
+               "$uhome/.config/autostart/crosssvn-daemon.desktop" \
+               "$uhome/.crosssvn/ipc.sock" "$uhome/.crosssvn/ipc.port" 2>/dev/null || true
+    done
+fi
 exit 0
 '@ -replace "`r`n", "`n"
         [System.IO.File]::WriteAllText($prermFile, $prermText, $utf8NoBom)
@@ -798,8 +846,38 @@ Type=Application
 Categories=Development;RevisionControl;
 MimeType=x-scheme-handler/tsvncmd;x-scheme-handler/xsvncmd;
 StartupWMClass=CrossSVN
+Actions=Uninstall;
+
+[Desktop Action Uninstall]
+Name=Uninstall CrossSVN
+Name[zh_CN]=卸载 CrossSVN
+Name[zh_TW]=解除安裝 CrossSVN
+Exec=/opt/crosssvn/CrossSVN --command uninstall-wizard --path /opt/crosssvn
+Icon=user-trash
 '@ -replace "`r`n", "`n"
         [System.IO.File]::WriteAllText($desktopFile, $desktopText, $utf8NoBom)
+
+        $debUninsFile = Join-Path $tempDeb "uninstall-crosssvn"
+        $debUninsText = @'
+#!/usr/bin/env bash
+set -e
+if [ "${1:-}" != "--silent" ] && [ "${1:-}" != "-q" ] && [ -x "/opt/crosssvn/CrossSVN" ]; then
+    if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        exec /opt/crosssvn/CrossSVN --command uninstall-wizard --path /opt/crosssvn
+    fi
+fi
+echo "==> 正在卸载 CrossSVN (.deb 系统包)..."
+if [ "$(id -u)" -eq 0 ]; then
+    DEBIAN_FRONTEND=noninteractive apt-get purge -y crosssvn || dpkg --purge crosssvn
+else
+    sudo apt-get purge -y crosssvn || sudo dpkg --purge crosssvn
+fi
+if [ "${1:-}" = "--purge" ] || [ "${2:-}" = "--purge" ]; then
+    rm -rf "$HOME/.crosssvn" 2>/dev/null || true
+fi
+echo "✓ CrossSVN 卸载完成！"
+'@ -replace "`r`n", "`n"
+        [System.IO.File]::WriteAllText($debUninsFile, $debUninsText, $utf8NoBom)
 
         $ep = New-Object System.Collections.Generic.List[string]
         $tg = New-Object System.Collections.Generic.List[string]
@@ -837,11 +915,13 @@ X-GNOME-Autostart-enabled=true
             $ep.Add("./usr/share/nemo-python/extensions/crosssvn_nemo.py"); $tg.Add((Resolve-Path -LiteralPath $nemoPy).Path); $md.Add(420); $tp.Add(0)
         }
 
-        # Include /usr/bin symlinks directly in data.tar.gz as well so dpkg tracks them cleanly
+        # Include uninstall-crosssvn and /usr/bin symlinks directly in data.tar.gz so dpkg tracks them cleanly
+        $ep.Add("./opt/crosssvn/uninstall-crosssvn"); $tg.Add($debUninsFile); $md.Add(493); $tp.Add(0)
         $ep.Add("./usr/bin/CrossSVN"); $tg.Add("/opt/crosssvn/CrossSVN"); $md.Add(511); $tp.Add(2)
         $ep.Add("./usr/bin/crosssvn"); $tg.Add("/opt/crosssvn/CrossSVN"); $md.Add(511); $tp.Add(2)
         $ep.Add("./usr/bin/xsvn-daemon"); $tg.Add("/opt/crosssvn/xsvn-daemon"); $md.Add(511); $tp.Add(2)
         $ep.Add("./usr/bin/xsubwcrev"); $tg.Add("/opt/crosssvn/xsubwcrev"); $md.Add(511); $tp.Add(2)
+        $ep.Add("./usr/bin/crosssvn-uninstall"); $tg.Add("/opt/crosssvn/uninstall-crosssvn"); $md.Add(511); $tp.Add(2)
 
         $dataTarGz = Join-Path $tempDeb "data.tar.gz"
         [CrossSvnLinuxPackager]::CreatePosixTarGz($dataTarGz, $ep.ToArray(), $tg.ToArray(), $md.ToArray(), $tp.ToArray())
@@ -918,11 +998,20 @@ cat > "$HOME/.local/share/applications/crosssvn.desktop" <<EOF
 [Desktop Entry]
 Name=CrossSVN
 Comment=Cross-Platform Graphical SVN Client
-Exec="$APP_DIR/CrossSVN"
+Exec="$APP_DIR/CrossSVN" %U
 Icon=$APP_DIR/app.png
 Terminal=false
 Type=Application
 Categories=Development;RevisionControl;
+StartupWMClass=CrossSVN
+Actions=Uninstall;
+
+[Desktop Action Uninstall]
+Name=Uninstall CrossSVN
+Name[zh_CN]=卸载 CrossSVN
+Name[zh_TW]=解除安裝 CrossSVN
+Exec="$APP_DIR/CrossSVN" --command uninstall-wizard --path "$APP_DIR"
+Icon=user-trash
 EOF
 
 if command -v timeout >/dev/null 2>&1; then

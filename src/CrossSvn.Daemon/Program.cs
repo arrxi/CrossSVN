@@ -77,6 +77,17 @@ for (int i = 0; i < args.Length - 1; i++)
     }
 }
 
+var startupDaemonExe = Environment.ProcessPath ?? Path.Combine(
+    AppContext.BaseDirectory,
+    RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "xsvn-daemon.exe" : "xsvn-daemon");
+
+if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) &&
+    ShellIntegrationInstaller.IsUnixInstallRemovedOrTrashed(startupDaemonExe))
+{
+    ShellIntegrationInstaller.CleanupOrphanedUnixUserArtifacts();
+    return;
+}
+
 daemon.Start();
 if (!string.IsNullOrWhiteSpace(wakeupPath))
 {
@@ -85,6 +96,29 @@ if (!string.IsNullOrWhiteSpace(wakeupPath))
 if (!isBackground)
 {
     Console.WriteLine($"[CrossSVN CacheDaemon] 已启动。监控工作副本数: {config.Current.WorkingCopies.Count}，运行模式: {config.Current.CacheMode}");
+}
+
+if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+{
+    _ = Task.Run(async () =>
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+            while (await timer.WaitForNextTickAsync(shutdownCts.Token).ConfigureAwait(false))
+            {
+                if (ShellIntegrationInstaller.IsUnixInstallRemovedOrTrashed(startupDaemonExe))
+                {
+                    ShellIntegrationInstaller.CleanupOrphanedUnixUserArtifacts();
+                    shutdownCts.Cancel();
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    });
 }
 
 try

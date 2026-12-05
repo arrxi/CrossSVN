@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using Avalonia;
@@ -202,6 +203,7 @@ public partial class App : Application
             CodeEditorKit.WarmUpInBackground();
             ApplyConfiguredTheme(AppRuntime.Instance.Config.Current.ThemeMode);
             ApplyConfiguredLanguage(AppRuntime.Instance.Config.Current.Language);
+            RefreshMacOsApplicationMenu();
             RefreshTrayIconState();
             ProjectMonitorService.Instance.StartOrUpdateTimer();
             _ = Task.Run(() => CrossSvn.Core.Platform.ShellIntegrationInstaller.EnsureBackgroundDaemonRunning());
@@ -249,6 +251,9 @@ public partial class App : Application
         var openHubItem = new NativeMenuItem(GuiLocalizer.T("打开 CrossSVN 控制中心"));
         openHubItem.Click += (_, _) => new ControlCenterWindow().Show();
 
+        var uninstallTrayItem = new NativeMenuItem(GuiLocalizer.T("卸载 CrossSVN..."));
+        uninstallTrayItem.Click += async (_, _) => await OpenAppUninstallerAsync();
+
         var quitItem = new NativeMenuItem(GuiLocalizer.T("退出 CrossSVN 托盘常驻"));
         quitItem.Click += (_, _) =>
         {
@@ -264,6 +269,7 @@ public partial class App : Application
                 pollNowItem,
                 openHubItem,
                 new NativeMenuItemSeparator(),
+                uninstallTrayItem,
                 quitItem
             }
         };
@@ -282,7 +288,77 @@ public partial class App : Application
     public static void ApplyConfiguredLanguage(string? language)
     {
         GuiLocalizer.SetLanguage(language);
+        RefreshMacOsApplicationMenu();
         RefreshTrayIconState();
+    }
+
+    public static void RefreshMacOsApplicationMenu()
+    {
+        if (Current is null || !OperatingSystem.IsMacOS()) return;
+
+        var openHub = new NativeMenuItem(GuiLocalizer.T("打开 CrossSVN 控制中心"));
+        openHub.Click += (_, _) => new ControlCenterWindow().Show();
+
+        var openSettings = new NativeMenuItem(GuiLocalizer.T("偏好设置..."));
+        openSettings.Click += (_, _) => new ControlCenterWindow(initialTabIndex: 2).Show();
+
+        var uninstallItem = new NativeMenuItem(GuiLocalizer.T("卸载 CrossSVN..."));
+        uninstallItem.Click += async (_, _) => await OpenAppUninstallerAsync();
+
+        NativeMenu.SetMenu(Current, new NativeMenu
+        {
+            Items =
+            {
+                openHub,
+                openSettings,
+                new NativeMenuItemSeparator(),
+                uninstallItem
+            }
+        });
+    }
+
+    public static async Task OpenAppUninstallerAsync(Window? ownerWindow = null)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            var wiz = new SetupWizardWindow(string.Empty, isUninstallMode: true);
+            if (ownerWindow is not null && ownerWindow.IsVisible)
+                await wiz.ShowDialog(ownerWindow);
+            else
+                wiz.Show();
+            return;
+        }
+
+        var uninsExe = Path.Combine(AppContext.BaseDirectory, "Uninstall-CrossSVN.exe");
+        if (File.Exists(uninsExe))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(uninsExe)
+                {
+                    UseShellExecute = true,
+                    WorkingDirectory = Path.GetTempPath()
+                });
+                if (Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime life)
+                    life.Shutdown(0);
+                return;
+            }
+            catch { }
+        }
+
+        await Task.Run(() =>
+        {
+            CrossSvn.Core.Platform.ShellIntegrationInstaller.UninstallCurrentUserContextMenu();
+            CrossSvn.Core.Platform.ShellIntegrationInstaller.UninstallIconOverlays(allowElevationPrompt: true, restartExplorer: false);
+        });
+
+        if (ownerWindow is not null)
+        {
+            await UiKit.ShowInfoAsync(
+                ownerWindow,
+                "已移除系统集成",
+                $"已清理当前用户的资源管理器右键菜单与状态角标注册项。\n当前程序为免安装便携目录（{AppContext.BaseDirectory}），关闭软件后直接删除该文件夹即可。");
+        }
     }
 
     public static void ApplyConfiguredTheme(string mode)

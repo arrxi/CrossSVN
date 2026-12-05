@@ -851,8 +851,13 @@ pkill -f "/Applications/CrossSVN.app/Contents/MacOS/xsvn-gui" >/dev/null 2>&1 ||
 rm -rf "$TARGET_APP"
 tar -xzf "$SCRIPT_DIR/CrossSVN.tar.gz" -C "/Applications"
 
-chown -R root:wheel "$TARGET_APP" >/dev/null 2>&1 || true
-chmod -R a+rX "$TARGET_APP" >/dev/null 2>&1 || true
+CONSOLE_USER="$(stat -f '%Su' /dev/console 2>/dev/null || echo "${SUDO_USER:-}")"
+if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ] && [ "$CONSOLE_USER" != "_mbsetupuser" ]; then
+    chown -R "$CONSOLE_USER:admin" "$TARGET_APP" >/dev/null 2>&1 || chown -R root:admin "$TARGET_APP" >/dev/null 2>&1 || true
+else
+    chown -R root:admin "$TARGET_APP" >/dev/null 2>&1 || true
+fi
+chmod -R a+rX,g+w "$TARGET_APP" >/dev/null 2>&1 || true
 chmod 755 "$TARGET_APP/Contents/MacOS/CrossSVN" \
           "$TARGET_APP/Contents/MacOS/xsvn-daemon" \
           "$TARGET_APP/Contents/MacOS/xsubwcrev" \
@@ -970,7 +975,7 @@ code { font-family: Menlo, Monaco, monospace; font-size: 12px; background: rgba(
 <ul>
   <li>现在可直接从 <b>启动台 / 应用程序 -> CrossSVN</b> 打开控制中心；</li>
   <li>或在 <b>访达 (Finder)</b> 中右键点击任意文件/文件夹直接调用 CrossSVN 智能动态菜单；</li>
-  <li>如需卸载，可随时在终端运行 <code>crosssvn-uninstall</code> 打开图形化卸载向导。</li>
+  <li>如需卸载，可直接点击软件内 <b>「环境自检 -> 🗑️ 彻底卸载 CrossSVN」</b>、顶部菜单 <b>CrossSVN -> 卸载 CrossSVN...</b>，或直接将 <code>CrossSVN.app</code> 拖入废纸篓（后台守护会自动自净）。</li>
 </ul>
 <div class="tip">若尚未安装系统 <code>svn</code> 命令行，请在终端执行：<code>brew install subversion</code></div>
 </body></html>
@@ -995,7 +1000,7 @@ code { font-family: Menlo, Monaco, monospace; font-size: 12px; background: rgba(
 <ul>
   <li>Launch <b>CrossSVN</b> from <b>/Applications</b> or Launchpad;</li>
   <li>Right-click any folder or file in <b>Finder -> Services</b> to run SVN operations directly;</li>
-  <li>To uninstall later, run <code>crosssvn-uninstall</code> in Terminal.</li>
+  <li>To uninstall anytime, click <b>CrossSVN -> Uninstall CrossSVN...</b> in the menu bar or drag <code>CrossSVN.app</code> to Trash (background daemon cleans up automatically).</li>
 </ul>
 </body></html>
 "@ -replace "`r`n", "`n"
@@ -1088,8 +1093,15 @@ fi
 
 echo "==> 正在卸载 CrossSVN ($APP_BUNDLE)..."
 [ -x "$BIN_DIR/xsvn-daemon" ] && "$BIN_DIR/xsvn-daemon" --uninstall-menu >/dev/null 2>&1 || true
-rm -f /usr/local/bin/CrossSVN /usr/local/bin/crosssvn /usr/local/bin/xsvn-gui /usr/local/bin/xsubwcrev /usr/local/bin/crosssvn-uninstall 2>/dev/null || true
+[ -x "$BIN_DIR/xsvn-daemon" ] && "$BIN_DIR/xsvn-daemon" --uninstall-overlays "$BIN_DIR" >/dev/null 2>&1 || true
+pkill -f "$BIN_DIR/xsvn-daemon" >/dev/null 2>&1 || true
+pkgutil --forget io.crosssvn.desktop >/dev/null 2>&1 || true
+rm -f /usr/local/bin/CrossSVN /usr/local/bin/crosssvn /usr/local/bin/xsvn-gui /usr/local/bin/xsvn-daemon /usr/local/bin/xsubwcrev /usr/local/bin/crosssvn-uninstall 2>/dev/null || true
 rm -f "$HOME/.local/bin/CrossSVN" "$HOME/.local/bin/crosssvn" "$HOME/.local/bin/xsvn-gui" "$HOME/.local/bin/xsvn-daemon" "$HOME/.local/bin/xsubwcrev" "$HOME/.local/bin/crosssvn-uninstall" 2>/dev/null || true
+rm -f "$HOME/.crosssvn/ipc.sock" "$HOME/.crosssvn/ipc.port" 2>/dev/null || true
+if [ "${1:-}" = "--purge" ] || [ "${2:-}" = "--purge" ]; then
+    rm -rf "$HOME/.crosssvn" 2>/dev/null || true
+fi
 rm -rf "$HOME/Desktop/CrossSVN.app" 2>/dev/null || true
 ( sleep 1; rm -rf "$APP_BUNDLE" ) >/dev/null 2>&1 &
 echo "✓ CrossSVN 卸载完成！"
