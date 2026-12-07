@@ -1,11 +1,13 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.LogicalTree;
+using Avalonia.Platform;
 using Avalonia.VisualTree;
 
 namespace CrossSvn.Gui.Services;
@@ -414,16 +416,108 @@ public static class GuiLocalizer
     }
 
     // =========================================================================
+    // External JSON Locale Resource Tables (Assets/Locales/{lang}.json)
+    // =========================================================================
+
+    private static readonly object LocaleSync = new();
+    private static bool _localesLoaded;
+    private static readonly Dictionary<string, Dictionary<string, string>> LocaleTables = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, string> ReverseValueToKey = new(StringComparer.Ordinal);
+
+    private static void EnsureLocalesLoaded()
+    {
+        if (_localesLoaded) return;
+        lock (LocaleSync)
+        {
+            if (_localesLoaded) return;
+            foreach (var lang in new[] { "zh-CN", "zh-TW", "en-US" })
+            {
+                var table = LoadLocaleJson(lang);
+                LocaleTables[lang] = table;
+                foreach (var kv in table)
+                {
+                    if (!string.IsNullOrEmpty(kv.Value))
+                        ReverseValueToKey.TryAdd(kv.Value, kv.Key);
+                }
+            }
+            _localesLoaded = true;
+        }
+    }
+
+    private static Dictionary<string, string> LoadLocaleJson(string lang)
+    {
+        try
+        {
+            var diskPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Locales", $"{lang}.json");
+            if (File.Exists(diskPath))
+            {
+                var json = File.ReadAllText(diskPath, Encoding.UTF8);
+                return JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new(StringComparer.Ordinal);
+            }
+        }
+        catch { }
+
+        try
+        {
+            var uri = new Uri($"avares://CrossSVN/Assets/Locales/{lang}.json");
+            if (AssetLoader.Exists(uri))
+            {
+                using var stream = AssetLoader.Open(uri);
+                return JsonSerializer.Deserialize<Dictionary<string, string>>(stream) ?? new(StringComparer.Ordinal);
+            }
+        }
+        catch { }
+
+        return new(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Resolves a localization key from external JSON locale files (<c>Assets/Locales/{lang}.json</c>).
+    /// </summary>
+    public static string L(string key)
+    {
+        EnsureLocalesLoaded();
+        if (LocaleTables.TryGetValue(CurrentLanguage, out var curTable) && curTable.TryGetValue(key, out var val))
+            return val;
+        if (LocaleTables.TryGetValue("zh-CN", out var fallbackTable) && fallbackTable.TryGetValue(key, out var zhVal))
+            return zhVal;
+        return key;
+    }
+
+    /// <summary>
+    /// Resolves a format-string localization key from external JSON locale files and formats it with <paramref name="args"/>.
+    /// </summary>
+    public static string Format(string key, params object?[] args)
+    {
+        var template = L(key);
+        try
+        {
+            return string.Format(CultureInfo.CurrentCulture, template, args);
+        }
+        catch
+        {
+            return template;
+        }
+    }
+
+    // =========================================================================
     // Core String Translation Engine (zh-CN -> en-US / zh-TW)
     // =========================================================================
 
-    public static string T(string zhCnText)
-        => IsDefaultZhCn ? zhCnText : Translate(zhCnText, CurrentLanguage);
+    public static string T(string keyOrZhCnText)
+    {
+        EnsureLocalesLoaded();
+        if (LocaleTables.TryGetValue("zh-CN", out var zhTable) && zhTable.ContainsKey(keyOrZhCnText))
+            return L(keyOrZhCnText);
+
+        return IsDefaultZhCn ? keyOrZhCnText : Translate(keyOrZhCnText, CurrentLanguage);
+    }
 
     public static string Translate(string text, string? lang = null)
     {
+        EnsureLocalesLoaded();
         var targetLang = NormalizeLanguageCode(lang ?? CurrentLanguage);
-        if (string.IsNullOrWhiteSpace(text) || targetLang == "zh-CN")
+        if (string.IsNullOrWhiteSpace(text))
             return text;
 
         // Preserve Multi-Repo badge prefix `[● alias] ` and dirty marker `* `
@@ -443,6 +537,17 @@ public static class GuiLocalizer
             badgePrefix += "* ";
             body = body[2..];
         }
+
+        // Direct external JSON locale table lookup (supports bidirectional live switching across zh-CN / zh-TW / en-US)
+        if (ReverseValueToKey.TryGetValue(body, out var resourceKey) &&
+            LocaleTables.TryGetValue(targetLang, out var targetTable) &&
+            targetTable.TryGetValue(resourceKey, out var localizedFromJson))
+        {
+            return badgePrefix.Length > 0 ? badgePrefix + localizedFromJson : localizedFromJson;
+        }
+
+        if (targetLang == "zh-CN")
+            return text;
 
         // Skip pure filesystem paths or URLs that have no UI wrapper around them
         if (IsPurePathOrUrl(body))

@@ -67,7 +67,7 @@ public sealed class BlameWindow : Window
             Foreground = UiKit.ThemeBrush("MutedTextBrush", "#64748B"),
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Text = "点击左侧版本/作者栏高亮同版本与同作者 · 右键查看菜单 · Ctrl+F 查找 · Ctrl+G 跳转行"
+            Text = GuiLocalizer.L("blame.window.hint")
         };
 
         _codeEditor = CodeEditorKit.CreateEditor(pathOrUrl, isReadOnly: true, showLineNumbers: true, enableSearchPanel: false);
@@ -126,41 +126,43 @@ public sealed class BlameWindow : Window
         };
 
         // Top menu bar matching TortoiseBlame
-        var colorByRevItem = new MenuItem { Header = "✓ 按版本着色" };
+        var colorByRevItem = new MenuItem { Header = GuiLocalizer.L("blame.window.menu.color_by_rev_on") };
         colorByRevItem.Click += (_, _) =>
         {
             _revBgRenderer.Enabled = !_revBgRenderer.Enabled;
-            colorByRevItem.Header = _revBgRenderer.Enabled ? "✓ 按版本着色" : "  按版本着色";
+            colorByRevItem.Header = _revBgRenderer.Enabled
+                ? GuiLocalizer.L("blame.window.menu.color_by_rev_on")
+                : GuiLocalizer.L("blame.window.menu.color_by_rev_off");
             _codeEditor.TextArea.TextView.InvalidateVisual();
         };
 
         var fileMenu = new MenuItem
         {
-            Header = "文件(F)",
+            Header = GuiLocalizer.L("blame.window.menu.file"),
             Items =
             {
-                MakeMenuItem("重新选择追溯范围...", async () => await ReconfigureBlameAsync()),
-                MakeMenuItem("使用文字编辑器打开", () => BlameOptionsWindow.OpenBlameInExternalTextEditor(_pathOrUrl, _options, _entries)),
+                MakeMenuItem(GuiLocalizer.L("blame.window.menu.reconfigure"), async () => await ReconfigureBlameAsync()),
+                MakeMenuItem(GuiLocalizer.L("blame.window.menu.open_in_editor"), () => BlameOptionsWindow.OpenBlameInExternalTextEditor(_pathOrUrl, _options, _entries)),
                 new Separator(),
-                MakeMenuItem("关闭", () => Close())
+                MakeMenuItem(GuiLocalizer.L("common.close"), () => Close())
             }
         };
 
         var editMenu = new MenuItem
         {
-            Header = "编辑(E)",
+            Header = GuiLocalizer.L("blame.window.menu.edit"),
             Items =
             {
-                MakeMenuItem("查找(F)...\tCtrl+F", () => ShowFindDialog()),
-                MakeMenuItem("查找下一个\tF3", () => RepeatLastFind(reverse: false)),
-                MakeMenuItem("跳转行(G)...\tCtrl+G", async () => await CodeEditorKit.ShowGoToLineDialogAsync(this, _codeEditor)),
+                MakeMenuItem(GuiLocalizer.L("blame.window.menu.find"), () => ShowFindDialog()),
+                MakeMenuItem(GuiLocalizer.L("blame.window.menu.find_next"), () => RepeatLastFind(reverse: false)),
+                MakeMenuItem(GuiLocalizer.L("blame.window.menu.goto_line"), async () => await CodeEditorKit.ShowGoToLineDialogAsync(this, _codeEditor)),
                 new Separator(),
-                MakeMenuItem("复制日志信息到剪贴板(C)", async () =>
+                MakeMenuItem(GuiLocalizer.L("blame.context.copy_log"), async () =>
                 {
                     if (_selectedEntry is not null)
                         await CopyLogToClipboardAsync(_selectedEntry);
                 }),
-                MakeMenuItem("复制修订编号到剪贴板(R)", async () =>
+                MakeMenuItem(GuiLocalizer.L("blame.context.copy_rev"), async () =>
                 {
                     if (_selectedEntry is not null)
                         await CopyRevisionToClipboardAsync(_selectedEntry);
@@ -170,7 +172,7 @@ public sealed class BlameWindow : Window
 
         var viewMenu = new MenuItem
         {
-            Header = "查看(V)",
+            Header = GuiLocalizer.L("blame.window.menu.view"),
             Items = { colorByRevItem }
         };
 
@@ -194,7 +196,7 @@ public sealed class BlameWindow : Window
                     new Border { Width = 14 },
                     new TextBlock
                     {
-                        Text = "版本",
+                        Text = GuiLocalizer.L("blame.window.col.revision"),
                         Width = BlameGutterMargin.RevisionColWidth,
                         Padding = new Thickness(8, 0, 8, 0),
                         VerticalAlignment = VerticalAlignment.Center,
@@ -203,7 +205,7 @@ public sealed class BlameWindow : Window
                     },
                     new TextBlock
                     {
-                        Text = "作者",
+                        Text = GuiLocalizer.L("blame.window.col.author"),
                         Width = BlameGutterMargin.AuthorColWidth,
                         Padding = new Thickness(4, 0, 4, 0),
                         VerticalAlignment = VerticalAlignment.Center,
@@ -212,7 +214,7 @@ public sealed class BlameWindow : Window
                     },
                     new TextBlock
                     {
-                        Text = "行号",
+                        Text = GuiLocalizer.L("blame.window.col.line"),
                         Padding = new Thickness(6, 0, 8, 0),
                         VerticalAlignment = VerticalAlignment.Center,
                         FontSize = 12,
@@ -319,7 +321,7 @@ public sealed class BlameWindow : Window
     {
         var fileName = Path.GetFileName(_pathOrUrl);
         if (string.IsNullOrWhiteSpace(fileName)) fileName = _pathOrUrl;
-        Title = $"{fileName} : {_options.StartRevision}-{_options.EndRevision} - CrossSVN 追溯";
+        Title = GuiLocalizer.Format("blame.window.title", fileName, _options.StartRevision, _options.EndRevision);
     }
 
     private void SelectBlameEntry(BlameLineEntry entry)
@@ -332,16 +334,16 @@ public sealed class BlameWindow : Window
 
         var dateStr = entry.Date?.ToLocalTime().ToString("yyyy/M/d HH:mm:ss") ?? "-";
         var firstLineMsg = string.IsNullOrWhiteSpace(entry.CommitMessage)
-            ? "(无提交备注)"
+            ? GuiLocalizer.L("blame.window.no_commit_msg")
             : entry.CommitMessage.Replace("\r", "").Replace("\n", " ").Trim();
-        _statusFooter.Text = $"第 {entry.LineNumber} 行 | r{entry.Revision} | {entry.Author} | {dateStr} | {firstLineMsg}";
+        _statusFooter.Text = GuiLocalizer.Format("blame.window.status_line", entry.LineNumber, entry.Revision, entry.Author, dateStr, firstLineMsg);
     }
 
     private void ApplyEntries(IReadOnlyList<BlameLineEntry> entries, int? jumpToLine = null)
     {
         _entries = entries;
         UpdateWindowTitle();
-        _pathHeader.Text = $"{_pathOrUrl} : {_options.StartRevision}-{_options.EndRevision}  (共 {_entries.Count} 行)";
+        _pathHeader.Text = GuiLocalizer.Format("blame.window.path_header", _pathOrUrl, _options.StartRevision, _options.EndRevision, _entries.Count);
 
         var sb = new StringBuilder();
         for (int i = 0; i < _entries.Count; i++)
@@ -371,13 +373,13 @@ public sealed class BlameWindow : Window
     {
         try
         {
-            _pathHeader.Text = $"正在追溯 {_pathOrUrl} ({_options.StartRevision}-{_options.EndRevision})...";
+            _pathHeader.Text = GuiLocalizer.Format("blame.window.loading", _pathOrUrl, _options.StartRevision, _options.EndRevision);
             var entries = await AppRuntime.Instance.Svn.GetBlameAsync(_pathOrUrl, _options);
             ApplyEntries(entries);
         }
         catch (Exception ex)
         {
-            _pathHeader.Text = $"追溯失败: {ex.Message}";
+            _pathHeader.Text = GuiLocalizer.Format("blame.window.failed", ex.Message);
         }
     }
 
@@ -387,7 +389,7 @@ public sealed class BlameWindow : Window
         if (cancelled) return;
         if (!string.IsNullOrEmpty(error))
         {
-            _statusFooter.Text = $"追溯失败: {error}";
+            _statusFooter.Text = GuiLocalizer.Format("blame.window.failed", error);
             return;
         }
 
@@ -421,16 +423,16 @@ public sealed class BlameWindow : Window
     {
         if (Clipboard is null) return;
         var dateStr = entry.Date?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "-";
-        var text = $"版本: {entry.Revision}\n作者: {entry.Author}\n日期: {dateStr}\n信息:\n{entry.CommitMessage}";
+        var text = GuiLocalizer.Format("blame.window.clipboard_log_format", entry.Revision, entry.Author, dateStr, entry.CommitMessage);
         await Clipboard.SetTextAsync(text);
-        _statusFooter.Text = $"已复制 r{entry.Revision} 的日志信息到剪贴板。";
+        _statusFooter.Text = GuiLocalizer.Format("blame.window.copied_log", entry.Revision);
     }
 
     private async Task CopyRevisionToClipboardAsync(BlameLineEntry entry)
     {
         if (Clipboard is null || !entry.Revision.HasValue) return;
         await Clipboard.SetTextAsync(entry.Revision.Value.ToString());
-        _statusFooter.Text = $"已复制修订编号 {entry.Revision.Value} 到剪贴板。";
+        _statusFooter.Text = GuiLocalizer.Format("blame.window.copied_rev", entry.Revision.Value);
     }
 
     private void ShowFindDialog()
@@ -465,7 +467,7 @@ public sealed class BlameWindow : Window
         bool searchUp = reverse ? !_lastFindSearchUp : _lastFindSearchUp;
         if (!FindAndSelectText(_lastFindQuery, _lastFindMatchCase, searchUp))
         {
-            _statusFooter.Text = $"找不到 \"{_lastFindQuery}\"";
+            _statusFooter.Text = GuiLocalizer.Format("dialog.find.not_found", _lastFindQuery);
         }
     }
 

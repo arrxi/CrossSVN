@@ -1047,31 +1047,31 @@ public sealed class BlameGutterMargin : AbstractMargin
         {
             var menu = new ContextMenu();
 
-            var copyLogItem = new MenuItem { Header = "复制日志信息到剪贴板(C)" };
+            var copyLogItem = new MenuItem { Header = GuiLocalizer.L("blame.context.copy_log") };
             copyLogItem.Click += (_, _) => CopyLogRequested?.Invoke(entry);
 
             var copyRevItem = new MenuItem
             {
-                Header = "复制修订编号到剪贴板(R)",
+                Header = GuiLocalizer.L("blame.context.copy_rev"),
                 IsEnabled = entry.Revision.HasValue
             };
             copyRevItem.Click += (_, _) => CopyRevisionRequested?.Invoke(entry);
 
             var drillItem = new MenuItem
             {
-                Header = "追溯以前的版本(B)",
+                Header = GuiLocalizer.L("blame.context.blame_prev"),
                 IsEnabled = entry.Revision is > 1
             };
             drillItem.Click += (_, _) => DrillDownRequested?.Invoke(entry);
 
             var diffItem = new MenuItem
             {
-                Header = "显示改变(C)...",
+                Header = GuiLocalizer.L("blame.context.show_changes"),
                 IsEnabled = entry.Revision is > 1
             };
             diffItem.Click += (_, _) => DiffRevisionRequested?.Invoke(entry);
 
-            var showLogItem = new MenuItem { Header = "显示日志(L)" };
+            var showLogItem = new MenuItem { Header = GuiLocalizer.L("blame.context.show_log") };
             showLogItem.Click += (_, _) => ShowLogRequested?.Invoke(entry);
 
             menu.Items.Add(copyLogItem);
@@ -1105,7 +1105,9 @@ public sealed class BlameGutterMargin : AbstractMargin
         {
             _lastTooltipLine = entry.LineNumber;
             var dateStr = entry.Date?.ToLocalTime().ToString("yyyy/M/d HH:mm:ss") ?? "-";
-            var msg = string.IsNullOrWhiteSpace(entry.CommitMessage) ? "(无提交备注)" : entry.CommitMessage.Trim();
+            var msg = string.IsNullOrWhiteSpace(entry.CommitMessage)
+                ? GuiLocalizer.L("blame.window.no_commit_msg")
+                : entry.CommitMessage.Trim();
             ToolTip.SetTip(this, $"{dateStr}\n{msg}");
         }
     }

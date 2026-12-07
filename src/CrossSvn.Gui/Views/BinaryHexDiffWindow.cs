@@ -271,7 +271,11 @@ public sealed class BinaryHexDiffWindow : Window
         int totalRows = (int)Math.Clamp((maxSize + BytesPerRow - 1) / BytesPerRow, 1, int.MaxValue);
         int currentRow = (int)Math.Clamp(_currentPageBaseOffset / BytesPerRow + 1, 1, totalRows);
 
-        var dlg = new GoToLineDialog(currentRow, totalRows, $"行号 (每行 {BytesPerRow} 字节，1 - {totalRows}):", "跳转行");
+        var dlg = new GoToLineDialog(
+            currentRow,
+            totalRows,
+            GuiLocalizer.Format("dialog.goto_line.prompt_hex", BytesPerRow, totalRows),
+            GuiLocalizer.L("dialog.goto_line.title"));
         var result = await dlg.ShowDialog<int?>(this);
         if (result.HasValue)
         {

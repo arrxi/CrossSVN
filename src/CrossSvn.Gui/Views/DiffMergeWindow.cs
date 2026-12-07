@@ -242,8 +242,8 @@ public sealed class DiffMergeWindow : Window
         ToolTip.SetTip(_backupOnSaveCheck, "保存前自动在同目录生成原文件的 .bak 备份");
 
         _unifiedModeBtn = UiKit.MakeButton("单栏统一视图", (_, _) => ToggleUnifiedDiffMode());
-        _prevHunkBtn = UiKit.MakeButton("⬆ 上一差异 (Shift+F7)", (_, _) => JumpRelativeHunk(-1));
-        _nextHunkBtn = UiKit.MakeButton("⬇ 下一差异 (F7)", (_, _) => JumpRelativeHunk(+1));
+        _prevHunkBtn = UiKit.MakeButton(GuiLocalizer.L("diff.nav.prev_hunk_btn"), (_, _) => JumpRelativeHunk(-1));
+        _nextHunkBtn = UiKit.MakeButton(GuiLocalizer.L("diff.nav.next_hunk_btn"), (_, _) => JumpRelativeHunk(+1));
 
         _useLeftHunkBtn = UiKit.MakeButton("采用左块 ➔ 右", (_, _) => ApplySelectedHunkLeftToRight());
         ToolTip.SetTip(_useLeftHunkBtn, "将当前选中左侧差异块覆盖到右侧本地工作文件 (Alt+Right)");
@@ -1201,11 +1201,21 @@ public sealed class DiffMergeWindow : Window
         };
         menu.Items.Add(copyHunkItem);
 
-        var nextItem = new MenuItem { Header = "跳转到下一处差异 (F7)", IsEnabled = _hunks.Count > 0 };
+        FindNeighborHunksFromCaret(out int prevHunk, out int nextHunk);
+
+        var nextItem = new MenuItem
+        {
+            Header = GuiLocalizer.L("diff.nav.next_hunk_menu"),
+            IsEnabled = nextHunk >= 0
+        };
         nextItem.Click += (_, _) => JumpRelativeHunk(+1);
         menu.Items.Add(nextItem);
 
-        var prevItem = new MenuItem { Header = "跳转到上一处差异 (Shift+F7)", IsEnabled = _hunks.Count > 0 };
+        var prevItem = new MenuItem
+        {
+            Header = GuiLocalizer.L("diff.nav.prev_hunk_menu"),
+            IsEnabled = prevHunk >= 0
+        };
         prevItem.Click += (_, _) => JumpRelativeHunk(-1);
         menu.Items.Add(prevItem);
 
@@ -1233,9 +1243,9 @@ public sealed class DiffMergeWindow : Window
             _rightBgRenderer?.SetSelectedHunk(_selectedHunkIndex);
             _leftEditor?.TextArea.TextView.InvalidateLayer(KnownLayer.Background);
             _rightEditor?.TextArea.TextView.InvalidateLayer(KnownLayer.Background);
-            UpdateToolbarActionStates();
             UpdateDiffFooterStats();
         }
+        UpdateToolbarActionStates();
     }
 
     private void UpdateLineDiffBarForRow(SideBySideDiffRow? row)
@@ -1486,7 +1496,10 @@ public sealed class DiffMergeWindow : Window
 
         if (_displayedRows.Count > 0)
         {
-            int rowForBar = Math.Clamp(_activeDisplayedRowIndex >= 0 ? _activeDisplayedRowIndex : 0, 0, _displayedRows.Count - 1);
+            if (_activeDisplayedRowIndex < 0 || _activeDisplayedRowIndex >= _displayedRows.Count)
+                _activeDisplayedRowIndex = 0;
+
+            int rowForBar = _activeDisplayedRowIndex;
             if (_selectedHunkIndex >= 0)
             {
                 int hunkRow = _displayedRows.FindIndex(r => r.HunkIndex == _selectedHunkIndex);
@@ -1569,6 +1582,50 @@ public sealed class DiffMergeWindow : Window
         _diffStatsFooter.Text = $"{hunkTag} · 新增 {added} · 删除 {removed} · 修改 {modified} | 显示 {_visibleRowCount} / {_totalRowCount} 行";
     }
 
+    private void FindNeighborHunksFromCaret(out int prevHunkIndex, out int nextHunkIndex)
+    {
+        prevHunkIndex = -1;
+        nextHunkIndex = -1;
+
+        if (_hunks.Count == 0 || _displayedRows.Count == 0)
+            return;
+
+        int caretRowIdx = _activeDisplayedRowIndex;
+        if (caretRowIdx < 0 || caretRowIdx >= _displayedRows.Count)
+        {
+            var activeEd = ResolveActiveEditorForGoToLine();
+            caretRowIdx = activeEd is not null
+                ? Math.Clamp(activeEd.TextArea.Caret.Line - 1, 0, _displayedRows.Count - 1)
+                : 0;
+        }
+
+        int currentHunk = _displayedRows[caretRowIdx].HunkIndex;
+        if (currentHunk >= 0)
+        {
+            if (currentHunk > 0) prevHunkIndex = currentHunk - 1;
+            if (currentHunk < _hunks.Count - 1) nextHunkIndex = currentHunk + 1;
+            return;
+        }
+
+        for (int i = caretRowIdx - 1; i >= 0; i--)
+        {
+            if (_displayedRows[i].HunkIndex >= 0)
+            {
+                prevHunkIndex = _displayedRows[i].HunkIndex;
+                break;
+            }
+        }
+
+        for (int i = caretRowIdx + 1; i < _displayedRows.Count; i++)
+        {
+            if (_displayedRows[i].HunkIndex >= 0)
+            {
+                nextHunkIndex = _displayedRows[i].HunkIndex;
+                break;
+            }
+        }
+    }
+
     private void UpdateToolbarActionStates()
     {
         if (_mode != WindowMode.SideBySideDiff) return;
@@ -1576,8 +1633,9 @@ public sealed class DiffMergeWindow : Window
         bool editingInline = _inlineEditToggle.IsChecked == true;
         bool hasHunk = _selectedHunkIndex >= 0 && _selectedHunkIndex < _hunks.Count;
 
-        _prevHunkBtn.IsEnabled = _hunks.Count > 0 && !editingInline;
-        _nextHunkBtn.IsEnabled = _hunks.Count > 0 && !editingInline;
+        FindNeighborHunksFromCaret(out int prevHunk, out int nextHunk);
+        _prevHunkBtn.IsEnabled = !editingInline && prevHunk >= 0;
+        _nextHunkBtn.IsEnabled = !editingInline && nextHunk >= 0;
 
         _useLeftHunkBtn.IsVisible = _isLocalEditableTarget;
         _useBothHunkBtn.IsVisible = _isLocalEditableTarget;
@@ -1596,8 +1654,11 @@ public sealed class DiffMergeWindow : Window
     private void JumpRelativeHunk(int delta)
     {
         if (_hunks.Count == 0) return;
-        int next = _selectedHunkIndex < 0 ? 0 : (_selectedHunkIndex + delta + _hunks.Count) % _hunks.Count;
-        SelectHunk(next, scrollIntoView: true);
+        FindNeighborHunksFromCaret(out int prevHunk, out int nextHunk);
+        int target = delta < 0 ? prevHunk : nextHunk;
+        if (target < 0 || target >= _hunks.Count)
+            return;
+        SelectHunk(target, scrollIntoView: true);
     }
 
     private void SelectHunk(int hunkIndex, bool scrollIntoView)
@@ -1619,9 +1680,22 @@ public sealed class DiffMergeWindow : Window
             if (scrollIntoView)
             {
                 int docLine = dispIdx + 1;
+                if (_leftEditor.Document is not null && docLine <= _leftEditor.Document.LineCount)
+                {
+                    _leftEditor.TextArea.Caret.Line = docLine;
+                    _leftEditor.TextArea.Caret.Column = 1;
+                }
                 _leftEditor.ScrollTo(docLine, 1);
+
                 if (!_isUnifiedDiffView && _inlineEditToggle.IsChecked != true)
+                {
+                    if (_rightEditor.Document is not null && docLine <= _rightEditor.Document.LineCount)
+                    {
+                        _rightEditor.TextArea.Caret.Line = docLine;
+                        _rightEditor.TextArea.Caret.Column = 1;
+                    }
                     _rightEditor.ScrollTo(docLine, 1);
+                }
             }
         }
 

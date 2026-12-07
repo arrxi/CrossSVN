@@ -50,7 +50,7 @@ public sealed class BlameOptionsWindow : Window
         var displayPath = pathOrUrl.Length > 72
             ? pathOrUrl[..28] + "..." + pathOrUrl[^40..]
             : pathOrUrl;
-        Title = $"{displayPath} - 追溯";
+        Title = GuiLocalizer.Format("blame.options.title", displayPath);
         Width = 560;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
@@ -67,13 +67,13 @@ public sealed class BlameOptionsWindow : Window
 
         _headRadio = new RadioButton
         {
-            Content = "最新版本(H)",
+            Content = GuiLocalizer.L("blame.options.head_rev"),
             GroupName = "BlameEndRev",
             IsChecked = !hasExplicitNumEnd
         };
         _specificRevRadio = new RadioButton
         {
-            Content = "版本(R)",
+            Content = GuiLocalizer.L("blame.options.specific_rev"),
             GroupName = "BlameEndRev",
             IsChecked = hasExplicitNumEnd,
             VerticalAlignment = VerticalAlignment.Center
@@ -83,7 +83,7 @@ public sealed class BlameOptionsWindow : Window
             Text = hasExplicitNumEnd ? initialEndRevision!.Trim() : string.Empty,
             Width = 140,
             IsEnabled = hasExplicitNumEnd,
-            Watermark = "版本号"
+            Watermark = GuiLocalizer.L("blame.options.rev_watermark")
         };
 
         _headRadio.IsCheckedChanged += (_, _) =>
@@ -102,34 +102,34 @@ public sealed class BlameOptionsWindow : Window
 
         _ignoreCrlfCheck = new CheckBox
         {
-            Content = "忽略 CRLF(E)",
+            Content = GuiLocalizer.L("blame.options.ignore_crlf"),
             IsChecked = true
         };
         _compareWsRadio = new RadioButton
         {
-            Content = "比较空白字符(C)",
+            Content = GuiLocalizer.L("blame.options.compare_ws"),
             GroupName = "BlameWsMode",
             IsChecked = true
         };
         _ignoreWsChangeRadio = new RadioButton
         {
-            Content = "忽略空白字符的变化",
+            Content = GuiLocalizer.L("blame.options.ignore_ws_change"),
             GroupName = "BlameWsMode"
         };
         _ignoreAllWsRadio = new RadioButton
         {
-            Content = "忽略所有空白字符(A)",
+            Content = GuiLocalizer.L("blame.options.ignore_all_ws"),
             GroupName = "BlameWsMode"
         };
 
         _useTextEditorCheck = new CheckBox
         {
-            Content = "使用文字编辑器查看追溯信息(T)",
+            Content = GuiLocalizer.L("blame.options.use_text_editor"),
             IsChecked = false
         };
         _includeMergeCheck = new CheckBox
         {
-            Content = "包含合并信息(I)",
+            Content = GuiLocalizer.L("blame.options.include_merge"),
             IsChecked = false
         };
 
@@ -141,15 +141,15 @@ public sealed class BlameOptionsWindow : Window
             TextWrapping = TextWrapping.Wrap
         };
 
-        _okBtn = UiKit.MakePrimaryButton("确定(O)", async (_, _) => await OnConfirmAsync());
+        _okBtn = UiKit.MakePrimaryButton(GuiLocalizer.L("common.ok"), async (_, _) => await OnConfirmAsync());
         _okBtn.Width = 88;
         _okBtn.IsDefault = true;
 
-        var cancelBtn = UiKit.MakeButton("取消", (_, _) => Close(null));
+        var cancelBtn = UiKit.MakeButton(GuiLocalizer.L("common.cancel"), (_, _) => Close(null));
         cancelBtn.Width = 88;
         cancelBtn.IsCancel = true;
 
-        var fromGroup = MakeGroupBox("从版本(F)", new StackPanel
+        var fromGroup = MakeGroupBox(GuiLocalizer.L("blame.options.from_rev"), new StackPanel
         {
             Margin = new Thickness(0, 6, 0, 2),
             Children = { _fromRevBox }
@@ -164,7 +164,7 @@ public sealed class BlameOptionsWindow : Window
         Grid.SetColumn(_toRevBox, 2);
         toRevRow.Children.Add(_toRevBox);
 
-        var toGroup = MakeGroupBox("至版本(T)", new StackPanel
+        var toGroup = MakeGroupBox(GuiLocalizer.L("blame.options.to_rev"), new StackPanel
         {
             Spacing = 6,
             Children = { _headRadio, toRevRow }
@@ -179,7 +179,7 @@ public sealed class BlameOptionsWindow : Window
         Grid.SetColumn(toGroup, 2);
         topRevGrid.Children.Add(toGroup);
 
-        var diffGroup = MakeGroupBox("差异选项", new StackPanel
+        var diffGroup = MakeGroupBox(GuiLocalizer.L("blame.options.diff_options"), new StackPanel
         {
             Spacing = 4,
             Children =
@@ -313,7 +313,7 @@ public sealed class BlameOptionsWindow : Window
 
         if (_specificRevRadio.IsChecked == true && string.IsNullOrWhiteSpace(endRev))
         {
-            _errorText.Text = "请输入有效的结束版本号，或选择「最新版本(H)」。";
+            _errorText.Text = GuiLocalizer.L("blame.options.err_empty_end_rev");
             _errorText.IsVisible = true;
             _toRevBox.Focus();
             return;
@@ -321,7 +321,7 @@ public sealed class BlameOptionsWindow : Window
 
         if (long.TryParse(startRev, out long sNum) && long.TryParse(endRev, out long eNum) && sNum > eNum)
         {
-            _errorText.Text = $"起始版本 ({sNum}) 不能大于结束版本 ({eNum})。";
+            _errorText.Text = GuiLocalizer.Format("blame.options.err_invalid_range", sNum, eNum);
             _errorText.IsVisible = true;
             _fromRevBox.Focus();
             return;
@@ -426,7 +426,7 @@ public sealed class BlameProgressWindow : Window
     {
         _cts = cts;
 
-        Title = "追溯 - CrossSVN";
+        Title = GuiLocalizer.L("blame.progress.title");
         Width = 440;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
@@ -449,7 +449,7 @@ public sealed class BlameProgressWindow : Window
             },
             Child = new TextBlock
             {
-                Text = "请稍候...",
+                Text = GuiLocalizer.L("blame.progress.please_wait"),
                 FontSize = 16,
                 FontWeight = FontWeight.Medium,
                 Foreground = SolidColorBrush.Parse("#0F172A"),
@@ -459,7 +459,7 @@ public sealed class BlameProgressWindow : Window
 
         _statusText = new TextBlock
         {
-            Text = $"正在处理版本 {options.StartRevision} 至 {options.EndRevision} ({Path.GetFileName(pathOrUrl)})...",
+            Text = GuiLocalizer.Format("blame.progress.processing", options.StartRevision, options.EndRevision, Path.GetFileName(pathOrUrl)),
             FontSize = 12.5,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
@@ -473,10 +473,10 @@ public sealed class BlameProgressWindow : Window
             Foreground = SolidColorBrush.Parse("#16A34A")
         };
 
-        _cancelBtn = UiKit.MakeButton("取消", (_, _) =>
+        _cancelBtn = UiKit.MakeButton(GuiLocalizer.L("common.cancel"), (_, _) =>
         {
             _cancelBtn!.IsEnabled = false;
-            _statusText.Text = "正在取消追溯操作...";
+            _statusText.Text = GuiLocalizer.L("blame.progress.cancelling");
             try { _cts.Cancel(); } catch { }
         });
         _cancelBtn.Width = 84;

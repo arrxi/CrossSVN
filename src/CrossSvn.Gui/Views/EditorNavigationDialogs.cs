@@ -25,7 +25,7 @@ public sealed class GoToLineDialog : Window
         _maxLine = Math.Max(1, maxLine);
         int initialLine = Math.Clamp(currentLine, 1, _maxLine);
 
-        Title = windowTitle ?? "跳转行";
+        Title = windowTitle ?? GuiLocalizer.L("dialog.goto_line.title");
         Width = 350;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
@@ -44,9 +44,9 @@ public sealed class GoToLineDialog : Window
             IsVisible = false
         };
 
-        var okBtn = UiKit.MakePrimaryButton("确定(O)", (_, _) => TryConfirm());
+        var okBtn = UiKit.MakePrimaryButton(GuiLocalizer.L("common.ok"), (_, _) => TryConfirm());
         okBtn.IsDefault = true;
-        var cancelBtn = UiKit.MakeButton("取消", (_, _) => Close(null));
+        var cancelBtn = UiKit.MakeButton(GuiLocalizer.L("common.cancel"), (_, _) => Close(null));
         cancelBtn.IsCancel = true;
 
         _lineInput.KeyDown += (_, e) =>
@@ -84,7 +84,7 @@ public sealed class GoToLineDialog : Window
                     {
                         new TextBlock
                         {
-                            Text = promptLabel ?? $"行号 (1 - {_maxLine}):",
+                            Text = promptLabel ?? GuiLocalizer.Format("dialog.goto_line.prompt", _maxLine),
                             FontWeight = FontWeight.Medium
                         },
                         _lineInput,
@@ -106,7 +106,7 @@ public sealed class GoToLineDialog : Window
         var raw = (_lineInput.Text ?? string.Empty).Trim();
         if (!int.TryParse(raw, out int line) || line < 1 || line > _maxLine)
         {
-            _errorText.Text = $"请输入 1 到 {_maxLine} 之间的有效行号。";
+            _errorText.Text = GuiLocalizer.Format("dialog.goto_line.invalid", _maxLine);
             _errorText.IsVisible = true;
             _lineInput.Focus();
             _lineInput.SelectAll();
@@ -143,7 +143,7 @@ public sealed class FindTextDialog : Window
     {
         _onFind = onFind;
 
-        Title = "查找";
+        Title = GuiLocalizer.L("dialog.find.title");
         Width = 460;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
@@ -152,25 +152,25 @@ public sealed class FindTextDialog : Window
         _queryInput = new TextBox
         {
             Text = initialQuery ?? string.Empty,
-            Watermark = "输入要查找的文本..."
+            Watermark = GuiLocalizer.L("dialog.find.watermark")
         };
 
         _matchCaseCheck = new CheckBox
         {
-            Content = "区分大小写(C)",
+            Content = GuiLocalizer.L("dialog.find.match_case"),
             IsChecked = initialMatchCase,
             VerticalAlignment = VerticalAlignment.Center
         };
 
         _dirUpRadio = new RadioButton
         {
-            Content = "向上(U)",
+            Content = GuiLocalizer.L("dialog.find.up"),
             GroupName = "FindDirection",
             IsChecked = initialSearchUp
         };
         _dirDownRadio = new RadioButton
         {
-            Content = "向下(D)",
+            Content = GuiLocalizer.L("dialog.find.down"),
             GroupName = "FindDirection",
             IsChecked = !initialSearchUp
         };
@@ -183,11 +183,11 @@ public sealed class FindTextDialog : Window
             Margin = new Thickness(0, 6, 0, 0)
         };
 
-        _findNextBtn = UiKit.MakePrimaryButton("查找下一个(F)", (_, _) => ExecuteFind());
+        _findNextBtn = UiKit.MakePrimaryButton(GuiLocalizer.L("dialog.find.find_next"), (_, _) => ExecuteFind());
         _findNextBtn.Width = 104;
         _findNextBtn.IsDefault = true;
 
-        var cancelBtn = UiKit.MakeButton("取消", (_, _) => Close());
+        var cancelBtn = UiKit.MakeButton(GuiLocalizer.L("common.cancel"), (_, _) => Close());
         cancelBtn.Width = 104;
         cancelBtn.IsCancel = true;
 
@@ -229,7 +229,7 @@ public sealed class FindTextDialog : Window
                 {
                     new TextBlock
                     {
-                        Text = "方向",
+                        Text = GuiLocalizer.L("dialog.find.direction"),
                         FontSize = 11.5,
                         Foreground = UiKit.ThemeBrush("MutedTextBrush", "#64748B")
                     },
@@ -256,7 +256,7 @@ public sealed class FindTextDialog : Window
         };
         var findLabel = new TextBlock
         {
-            Text = "查找内容(N):",
+            Text = GuiLocalizer.L("dialog.find.label"),
             VerticalAlignment = VerticalAlignment.Center
         };
         inputRow.Children.Add(findLabel);
@@ -310,7 +310,7 @@ public sealed class FindTextDialog : Window
         bool found = _onFind(_queryInput.Text, _matchCaseCheck.IsChecked == true, _dirUpRadio.IsChecked == true);
         if (!found)
         {
-            _statusText.Text = $"找不到 \"{_queryInput.Text}\"";
+            _statusText.Text = GuiLocalizer.Format("dialog.find.not_found", _queryInput.Text);
             _statusText.IsVisible = true;
         }
         else

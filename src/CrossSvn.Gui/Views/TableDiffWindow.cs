@@ -309,7 +309,11 @@ public sealed class TableDiffWindow : Window
     {
         if (_visibleRows.Count == 0) return;
         int currentRow = Math.Clamp(_rowsList.SelectedIndex + 1, 1, _visibleRows.Count);
-        var dlg = new GoToLineDialog(currentRow, _visibleRows.Count, $"行号 (1 - {_visibleRows.Count}):", "跳转行");
+        var dlg = new GoToLineDialog(
+            currentRow,
+            _visibleRows.Count,
+            GuiLocalizer.Format("dialog.goto_line.prompt", _visibleRows.Count),
+            GuiLocalizer.L("dialog.goto_line.title"));
         var result = await dlg.ShowDialog<int?>(this);
         if (result.HasValue)
         {
