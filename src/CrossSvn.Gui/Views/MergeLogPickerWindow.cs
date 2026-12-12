@@ -563,7 +563,7 @@ public sealed class MergeLogPickerWindow : Window
             CanUserSortColumns = true,
             SelectionMode = DataGridSelectionMode.Single,
             HeadersVisibility = DataGridHeadersVisibility.Column,
-            GridLinesVisibility = DataGridGridLinesVisibility.Vertical,
+            GridLinesVisibility = DataGridGridLinesVisibility.All,
             BorderThickness = new Thickness(0),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
@@ -580,26 +580,24 @@ public sealed class MergeLogPickerWindow : Window
             }),
             cellBuilder: row =>
             {
-                var tb = new TextBlock
-                {
-                    Text = row.Item.Path,
-                    Foreground = row.IsRelated
-                        ? UiKit.ThemeBrush("PrimaryTextBrush", "#111111")
-                        : UiKit.ThemeBrush("MutedTextBrush", "#64748B"),
-                    FontWeight = row.IsRelated ? FontWeight.Medium : FontWeight.Normal,
-                    Opacity = row.IsRelated ? 1.0 : 0.58,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(8, 0),
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                };
-                ToolTip.SetTip(tb, row.Item.Path);
-                return AttachPathContextMenu(tb, grid, row);
+                var (fgKey, _, _) = UiKit.ActionBadgePalette(row.Item.Action, isRelated: row.IsRelated);
+                bool isDir = string.Equals(row.Item.Kind, "dir", StringComparison.OrdinalIgnoreCase);
+                var panel = UiKit.CreateIconPathPanel(
+                    row.Item.Path,
+                    fgKey,
+                    row.Item.Path,
+                    isDir,
+                    fontSize: 12.5,
+                    opacity: row.IsRelated ? 1.0 : 0.82);
+                panel.Margin = new Thickness(8, 0);
+                ToolTip.SetTip(panel, row.Item.Path);
+                return AttachPathContextMenu(panel, grid, row);
             }));
 
         grid.Columns.Add(MakePathColumn(
             header: "操作",
-            width: 82,
-            minWidth: 58,
+            width: 92,
+            minWidth: 66,
             comparer: new PathComparer((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Item.Action, b.Item.Action)),
             cellBuilder: row =>
             {
@@ -610,26 +608,10 @@ public sealed class MergeLogPickerWindow : Window
                     "R" => "已替换",
                     _ => "已修改"
                 };
-                IBrush fg = !row.IsRelated
-                    ? UiKit.ThemeBrush("MutedTextBrush", "#64748B")
-                    : row.Item.Action switch
-                    {
-                        "A" => UiKit.ThemeBrush("SuccessTextBrush", "#15803D"),
-                        "D" => UiKit.ThemeBrush("DangerTextBrush", "#DC2626"),
-                        "R" => UiKit.ThemeBrush("WarnTextBrush", "#B45309"),
-                        _ => UiKit.ThemeBrush("AccentRevBrush", "#0044AA")
-                    };
-                var tb = new TextBlock
-                {
-                    Text = label,
-                    Foreground = fg,
-                    FontWeight = row.IsRelated ? FontWeight.Medium : FontWeight.Normal,
-                    Opacity = row.IsRelated ? 1.0 : 0.6,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(8, 0),
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                };
-                return AttachPathContextMenu(tb, grid, row);
+                var badge = UiKit.CreateActionBadge(row.Item.Action, label, isRelated: row.IsRelated);
+                badge.Margin = new Thickness(6, 0);
+                badge.Opacity = row.IsRelated ? 1.0 : 0.8;
+                return AttachPathContextMenu(badge, grid, row);
             }));
 
         grid.Columns.Add(MakePathColumn(
@@ -642,14 +624,14 @@ public sealed class MergeLogPickerWindow : Window
                 var tb = new TextBlock
                 {
                     Text = row.IsRelated ? "● 相关" : "○ 不相关",
-                    Foreground = row.IsRelated
-                        ? UiKit.ThemeBrush("SuccessTextBrush", "#15803D")
-                        : UiKit.ThemeBrush("MutedTextBrush", "#64748B"),
-                    Opacity = row.IsRelated ? 1.0 : 0.6,
+                    FontSize = 12,
+                    FontWeight = row.IsRelated ? FontWeight.SemiBold : FontWeight.Normal,
+                    Opacity = row.IsRelated ? 1.0 : 0.85,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(6, 0),
                     TextTrimming = TextTrimming.CharacterEllipsis
                 };
+                tb[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(row.IsRelated ? "SuccessTextBrush" : "MutedTextBrush");
                 return AttachPathContextMenu(tb, grid, row);
             }));
 
@@ -702,14 +684,14 @@ public sealed class MergeLogPickerWindow : Window
         return grid;
     }
 
-    private Control AttachPathContextMenu(TextBlock cellText, DataGrid grid, PickerChangedPathRow row)
+    private Control AttachPathContextMenu(Control cellContent, DataGrid grid, PickerChangedPathRow row)
     {
         var host = new Border
         {
             Background = Brushes.Transparent,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
-            Child = cellText
+            Child = cellContent
         };
 
         var menu = new ContextMenu();

@@ -1154,25 +1154,21 @@ public sealed class CacheDaemonServer : IAsyncDisposable
                 }
                 else
                 {
-                    bool dirDirty = t.Badge is SvnBadgeState.Modified or SvnBadgeState.DeletedOrMissing or SvnBadgeState.Conflicted;
                     var dirPrefix = t.NormPath + Path.DirectorySeparatorChar;
                     bool hasAddedChild = _hotBadgeMap.Any(kv => kv.Value == SvnBadgeState.Added && kv.Key.StartsWith(dirPrefix, StringComparison.OrdinalIgnoreCase));
-                    bool hasLockedChild = t.Badge == SvnBadgeState.Locked ||
-                                          _hotBadgeMap.Any(kv => kv.Value == SvnBadgeState.Locked && kv.Key.StartsWith(dirPrefix, StringComparison.OrdinalIgnoreCase));
 
                     if (t.Badge == SvnBadgeState.Conflicted)
                         topKeys.AddRange(["resolve", "update", "commit"]);
                     else
                         topKeys.AddRange(["update", "commit"]);
 
-                    subKeys.AddRange(["diff", "show_log", "repo_browser", "check_mods", "revisiongraph", "comparerevisions", "-"]);
+                    subKeys.AddRange(["show_log", "repo_browser", "check_mods", "diff", "revisiongraph", "comparerevisions", "-"]);
+                    subKeys.AddRange(["resolve", "revert", "cleanup", "get_lock", "release_lock"]);
                     if (hasAddedChild) subKeys.Add("undoadd");
-                    if (dirDirty) subKeys.Add("revert");
-                    if (hasLockedChild) subKeys.Add("release_lock");
-                    subKeys.Add("cleanup");
                     subKeys.Add("-");
-                    subKeys.AddRange(["branch", "switch", "merge", "shelve", "properties", "-"]);
-                    subKeys.AddRange(["maintenance", "monitor", "settings"]);
+                    subKeys.AddRange(["branch", "switch", "merge", "maintenance", "-"]);
+                    subKeys.AddRange(["add", "shelve", "properties", "-"]);
+                    subKeys.AddRange(["monitor", "settings"]);
                 }
             }
             else

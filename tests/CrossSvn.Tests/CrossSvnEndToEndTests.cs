@@ -772,6 +772,14 @@ public sealed class CrossSvnEndToEndTests : IDisposable
         await File.WriteAllBytesAsync(binFile, [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00]);
         Assert.Equal(DetectedFileModality.Binary, DiffMergeEngine.SniffModality(binFile));
 
+        var textBytesFile = Path.Combine(_tempRoot, "unity_lua.bytes");
+        await File.WriteAllTextAsync(textBytesFile, "local view = 'USlgSeasonLcViewRank'\nreturn view\n", Encoding.UTF8);
+        Assert.Equal(DetectedFileModality.Text, DiffMergeEngine.SniffModality(textBytesFile));
+
+        var binBytesFile = Path.Combine(_tempRoot, "unity_proto.bytes");
+        await File.WriteAllBytesAsync(binBytesFile, [0x0A, 0x04, 0x00, 0x01, 0xFF, 0xFE, 0x00, 0x02]);
+        Assert.Equal(DetectedFileModality.Binary, DiffMergeEngine.SniffModality(binBytesFile));
+
         // 5. Fast zero-process `.svn/wc.db` -> `.svn/pristine` local diff verification (< 80ms)
         var wcFast = Path.Combine(_tempRoot, "wc_fast_diff");
         var coRes = await _svn.CheckoutAsync(_repoUrl, wcFast);

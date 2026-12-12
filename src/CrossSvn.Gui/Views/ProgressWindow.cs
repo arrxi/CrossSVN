@@ -76,14 +76,14 @@ public sealed class ProgressWindow : Window
         var tableHeader = new Border
         {
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(8, 3),
+            Padding = new Thickness(8, 5),
             Child = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("115,*"),
+                ColumnDefinitions = new ColumnDefinitions("125,*"),
                 Children =
                 {
-                    new TextBlock { Text = "操作", FontWeight = FontWeight.SemiBold, FontSize = 12 },
-                    new TextBlock { Text = "路径", FontWeight = FontWeight.SemiBold, FontSize = 12, [Grid.ColumnProperty] = 1 }
+                    new TextBlock { Text = "操作", FontWeight = FontWeight.SemiBold, FontSize = 12.5 },
+                    new TextBlock { Text = "路径", FontWeight = FontWeight.SemiBold, FontSize = 12.5, [Grid.ColumnProperty] = 1 }
                 }
             }
         };
@@ -257,14 +257,7 @@ public sealed class ProgressWindow : Window
         if (evt is null) return new Panel();
 
         var localizedAction = LocalizeActionLabel(evt.Action);
-        IBrush actionBrush = evt.IsConflict || evt.IsError
-            ? UiKit.ThemeBrush("DangerTextBrush", "#CC0000")
-            : evt.Action is "Added" or "Merged" or "已合并" or "已增加"
-                ? UiKit.ThemeBrush("SuccessTextBrush", "#15803D")
-                : evt.Action is "Deleted" or "Deleting" or "已删除"
-                    ? UiKit.ThemeBrush("WarnTextBrush", "#B45309")
-                    : UiKit.ThemeBrush("AccentRevBrush", "#0044AA");
-
+        var (fgKey, _, _) = UiKit.ActionBadgePalette(evt.Action, isConflictOrError: evt.IsConflict || evt.IsError);
         var displayPath = !string.IsNullOrWhiteSpace(evt.Path) ? evt.Path : evt.RawLine;
 
         var rowDock = new DockPanel
@@ -274,33 +267,32 @@ public sealed class ProgressWindow : Window
             Background = Brushes.Transparent
         };
 
-        var actionBlock = new TextBlock
+        var actionSlot = new Border
         {
-            Text = localizedAction,
-            Width = 112,
-            Foreground = actionBrush,
-            FontSize = 12,
-            FontWeight = (evt.IsConflict || evt.IsError) ? FontWeight.Bold : FontWeight.SemiBold,
+            Width = 122,
+            Margin = new Thickness(2, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(4, 0)
+            Child = UiKit.CreateActionBadge(evt.Action, localizedAction, isConflictOrError: evt.IsConflict || evt.IsError)
         };
-        DockPanel.SetDock(actionBlock, Dock.Left);
-        rowDock.Children.Add(actionBlock);
+        DockPanel.SetDock(actionSlot, Dock.Left);
+        rowDock.Children.Add(actionSlot);
 
-        var pathBlock = new TextBlock
+        var pathFgKey = !string.IsNullOrWhiteSpace(evt.Path) || evt.IsConflict || evt.IsError
+            ? fgKey
+            : "PrimaryTextBrush";
+        if (!string.IsNullOrWhiteSpace(evt.Path))
         {
-            Text = displayPath,
-            FontSize = 12,
-            Foreground = (evt.IsConflict || evt.IsError)
-                ? UiKit.ThemeBrush("DangerTextBrush", "#CC0000")
-                : (evt.Action is "Merged" or "已合并"
-                    ? UiKit.ThemeBrush("SuccessTextBrush", "#15803D")
-                    : UiKit.ThemeBrush("PrimaryTextBrush", "#111111")),
-            FontWeight = evt.IsConflict ? FontWeight.SemiBold : FontWeight.Normal,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis
-        };
+            var fullForIcon = ResolveFullPath(evt.Path);
+            bool isDir = Directory.Exists(fullForIcon);
+            var icon = UiKit.CreateFileTypeIcon(evt.Path, isDir);
+            DockPanel.SetDock(icon, Dock.Left);
+            rowDock.Children.Add(icon);
+        }
+        var pathBlock = UiKit.CreateStatusPathText(
+            displayPath,
+            pathFgKey,
+            fontSize: 12.5,
+            semiBold: evt.IsConflict || evt.IsError);
         ToolTip.SetTip(rowDock, displayPath);
         rowDock.Children.Add(pathBlock);
 

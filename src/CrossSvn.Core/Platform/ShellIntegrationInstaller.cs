@@ -140,6 +140,19 @@ public static class ShellIntegrationInstaller
                 RunReg($"add \"{inprocRoot}\" /ve /d \"{dllPath}\" /f");
                 RunReg($"add \"{inprocRoot}\" /v \"ThreadingModel\" /d \"Apartment\" /f");
 
+                // When running elevated (e.g. Administrator account / elevated Explorer with EnableLUA=1),
+                // Windows COM ignores HKCU\Software\Classes\CLSID and only resolves HKLM\Software\Classes\CLSID.
+                // Mirror the CLSID and Approved entry into HKLM whenever we have Administrator privileges.
+                if (IsCurrentProcessElevated())
+                {
+                    var lmClsidRoot = $@"HKLM\Software\Classes\CLSID\{WindowsContextMenuClsid}";
+                    var lmInprocRoot = $@"{lmClsidRoot}\InprocServer32";
+                    RunReg($"add \"{lmClsidRoot}\" /ve /d \"CrossSVN Dynamic Context Menu\" /f");
+                    RunReg($"add \"{lmInprocRoot}\" /ve /d \"{dllPath}\" /f");
+                    RunReg($"add \"{lmInprocRoot}\" /v \"ThreadingModel\" /d \"Apartment\" /f");
+                    RunReg($"add \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Approved\" /v \"{WindowsContextMenuClsid}\" /d \"CrossSVN Dynamic Context Menu\" /f");
+                }
+
                 foreach (var handlerKey in new[]
                          {
                              @"HKCU\Software\Classes\*\shellex\ContextMenuHandlers\CrossSVN",
@@ -262,6 +275,11 @@ public static class ShellIntegrationInstaller
                      })
             {
                 RunReg($"delete \"{target}\" /f");
+            }
+            if (IsCurrentProcessElevated())
+            {
+                RunReg($"delete \"HKLM\\Software\\Classes\\CLSID\\{WindowsContextMenuClsid}\" /f");
+                RunReg($"delete \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Approved\" /v \"{WindowsContextMenuClsid}\" /f");
             }
             try { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } catch { }
             return "已从当前用户注册表中完整移除 CrossSVN 动态右键菜单与 URI 协议注册项。";

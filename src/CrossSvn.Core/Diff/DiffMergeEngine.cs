@@ -150,7 +150,7 @@ public static class DiffMergeEngine
     {
         ".bundle", ".ab", ".fbx", ".obj", ".dae", ".3ds", ".mp3", ".ogg", ".wav", ".flac", ".mp4", ".mov", ".avi",
         ".ttf", ".otf", ".woff", ".woff2", ".dll", ".exe", ".so", ".dylib", ".pdb", ".lib", ".a", ".o",
-        ".zip", ".7z", ".rar", ".gz", ".tar", ".tgz", ".jar", ".apk", ".ipa", ".sqlite", ".db", ".bytes", ".bin", ".pyc"
+        ".zip", ".7z", ".rar", ".gz", ".tar", ".tgz", ".jar", ".apk", ".ipa", ".sqlite", ".db", ".bin", ".pyc"
     };
 
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -203,11 +203,19 @@ public static class DiffMergeEngine
             if (!hasUtf16Bom)
             {
                 int scanLen = Math.Min(8192, headerSample.Length);
+                int controlCount = 0;
                 for (int i = 0; i < scanLen; i++)
                 {
-                    if (headerSample[i] == 0)
+                    byte b = headerSample[i];
+                    if (b == 0)
                         return DetectedFileModality.Binary;
+                    if ((b < 0x20 && b != 0x09 && b != 0x0A && b != 0x0D && b != 0x0C && b != 0x1B) || b == 0x7F)
+                        controlCount++;
                 }
+
+                // Treat files with non-trivial control-byte density (e.g. Protobuf/compressed .bytes without NUL) as binary
+                if (controlCount > 0 && ((scanLen >= 64 && controlCount * 100 > scanLen) || (scanLen < 64 && controlCount * 10 > scanLen)))
+                    return DetectedFileModality.Binary;
             }
         }
 

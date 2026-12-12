@@ -858,13 +858,23 @@ public sealed class GuiDisplayAndInteractionTests : IDisposable
 
         var expandHexBtn = routedBinWin.GetVisualDescendants().OfType<Button>()
             .First(b => (b.Content?.ToString() ?? "").Contains("十六进制"));
-        expandHexBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        PumpUi(100);
+        if (!routedBinWin.IsHexExpanded)
+        {
+            expandHexBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpUi(100);
+        }
         Assert.True(routedBinWin.IsHexExpanded);
         SaveScreenshot(routedBinWin, "21_BinaryHexDiff_Light.png");
         AssertNoInvisibleTextBlocks(routedBinWin, "BinaryHexDiffWindow(HexExpanded)");
         routedBinWin.Close();
         File.Delete(binAssetPath);
+
+        // Verify .bytes containing UTF-8 text routes to DiffMergeWindow (text) rather than BinaryHexDiffWindow
+        var textBytesPath = Path.Combine(_wcDir, "config_sample.bytes");
+        await File.WriteAllTextAsync(textBytesPath, "local rank = { id = 1, name = '赛季排行榜' }\nreturn rank\n", Encoding.UTF8);
+        var routedTextBytesWin = Assert.IsType<DiffMergeWindow>(DialogRouter.OpenSmartDiffWindow(textBytesPath));
+        routedTextBytesWin.Close();
+        File.Delete(textBytesPath);
 
         // Verify newly added ConflictResolutionAccept.Base (`svn resolve --accept base`) resolves text conflict cleanly!
         var baseResolveRes = await AppRuntime.Instance.Svn.ResolveConflictAsync(cItem, ConflictResolutionAccept.Base);

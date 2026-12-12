@@ -54,32 +54,29 @@ public sealed class RevertWindow : Window
             ItemTemplate = new FuncDataTemplate<RevertItemRow>((row, _) =>
             {
                 if (row is null) return new Panel();
-                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("40,*,170") };
+                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("34,*,210") };
                 var cb = UiKit.CreateBatchCheckBox(listBox!, row, UpdateSummaryText);
                 cb.HorizontalAlignment = HorizontalAlignment.Center;
                 grid.Children.Add(cb);
 
-                var pathTxt = new TextBlock
-                {
-                    Text = row.Entry.RelativePath,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                };
-                Grid.SetColumn(pathTxt, 1);
-                grid.Children.Add(pathTxt);
+                var pathPanel = UiKit.CreateIconPathPanel(
+                    row.Entry.RelativePath,
+                    UiKit.StatusBrushKey(row.Entry.ItemStatus),
+                    row.Entry.FullPath,
+                    row.Entry.IsMacOsPackage || Directory.Exists(row.Entry.FullPath),
+                    fontSize: 12.5,
+                    semiBold: row.Entry.ItemStatus == SvnItemStatus.Conflicted);
+                pathPanel.Margin = new Thickness(0, 0, 8, 0);
+                ToolTip.SetTip(pathPanel, row.Entry.FullPath);
+                Grid.SetColumn(pathPanel, 1);
+                grid.Children.Add(pathPanel);
 
                 var note = row.Entry.ItemStatus == SvnItemStatus.Added
                     ? "Added (仅撤销受控,保留文件)"
                     : row.Entry.ItemStatus.ToString();
-                var stTxt = new TextBlock
-                {
-                    Text = note,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    FontSize = 12
-                };
-                UiKit.ApplyStatusForeground(stTxt, row.Entry.ItemStatus);
-                Grid.SetColumn(stTxt, 2);
-                grid.Children.Add(stTxt);
+                var stBadge = UiKit.CreateStatusBadge(row.Entry.ItemStatus, note);
+                Grid.SetColumn(stBadge, 2);
+                grid.Children.Add(stBadge);
 
                 var menu = new ContextMenu();
                 menu.Opening += (_, _) =>

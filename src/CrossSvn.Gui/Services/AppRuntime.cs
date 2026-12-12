@@ -426,8 +426,19 @@ public static class UiKit
         SvnItemStatus.Modified or SvnItemStatus.Replaced => "AccentRevBrush",
         SvnItemStatus.Added => "SuccessTextBrush",
         SvnItemStatus.Deleted or SvnItemStatus.Missing => "WarnTextBrush",
-        SvnItemStatus.Unversioned => "MutedTextBrush",
-        _ => "SuccessTextBrush"
+        SvnItemStatus.Unversioned or SvnItemStatus.Ignored => "UnversionedTextBrush",
+        SvnItemStatus.Normal => "PrimaryTextBrush",
+        _ => "PrimaryTextBrush"
+    };
+
+    /// <summary>
+    /// Orders versioned files first, followed by unversioned files, and ignored files last.
+    /// </summary>
+    public static int StatusSortRank(SvnItemStatus status) => status switch
+    {
+        SvnItemStatus.Unversioned => 1,
+        SvnItemStatus.Ignored => 2,
+        _ => 0
     };
 
     public static void ApplyStatusForeground(TextBlock tb, SvnItemStatus status)
@@ -435,14 +446,118 @@ public static class UiKit
         tb[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(StatusBrushKey(status));
     }
 
+    public static (string FgKey, string BgKey, string BorderKey) StatusBadgePalette(SvnItemStatus status) => status switch
+    {
+        SvnItemStatus.Conflicted => ("DangerTextBrush", "StatusDangerBgBrush", "StatusDangerBorderBrush"),
+        SvnItemStatus.Modified or SvnItemStatus.Replaced => ("AccentRevBrush", "StatusAccentBgBrush", "StatusAccentBorderBrush"),
+        SvnItemStatus.Added => ("SuccessTextBrush", "StatusSuccessBgBrush", "StatusSuccessBorderBrush"),
+        SvnItemStatus.Deleted or SvnItemStatus.Missing => ("WarnTextBrush", "StatusWarnBgBrush", "StatusWarnBorderBrush"),
+        SvnItemStatus.Unversioned or SvnItemStatus.Ignored => ("UnversionedTextBrush", "StatusMutedBgBrush", "StatusMutedBorderBrush"),
+        _ => ("PrimaryTextBrush", "StatusMutedBgBrush", "StatusMutedBorderBrush")
+    };
+
+    public static (string FgKey, string BgKey, string BorderKey) ActionBadgePalette(string? svnAction, bool isConflictOrError = false, bool isRelated = true)
+    {
+        if (!isRelated)
+            return ("MutedTextBrush", "StatusMutedBgBrush", "StatusMutedBorderBrush");
+        if (isConflictOrError)
+            return ("DangerTextBrush", "StatusDangerBgBrush", "StatusDangerBorderBrush");
+
+        return svnAction switch
+        {
+            "A" or "Added" or "added" or "Merged" or "已增加" or "已合并" => ("SuccessTextBrush", "StatusSuccessBgBrush", "StatusSuccessBorderBrush"),
+            "D" or "Deleted" or "deleted" or "Deleting" or "已删除" => ("DangerTextBrush", "StatusDangerBgBrush", "StatusDangerBorderBrush"),
+            "R" or "Replaced" or "replaced" or "已替换" => ("WarnTextBrush", "StatusWarnBgBrush", "StatusWarnBorderBrush"),
+            _ => ("AccentRevBrush", "StatusAccentBgBrush", "StatusAccentBorderBrush")
+        };
+    }
+
+    public static Border CreateStatusBadge(string text, string fgKey, string bgKey, string borderKey, double fontSize = 11)
+    {
+        var label = new TextBlock
+        {
+            Text = text,
+            FontSize = fontSize,
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        label[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(fgKey);
+
+        var pill = new Border
+        {
+            CornerRadius = new CornerRadius(3),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(5, 0.5),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Child = label
+        };
+        pill[!Border.BackgroundProperty] = new DynamicResourceExtension(bgKey);
+        pill[!Border.BorderBrushProperty] = new DynamicResourceExtension(borderKey);
+        return pill;
+    }
+
+    public static Border CreateStatusBadge(SvnItemStatus status, string? customText = null)
+    {
+        var (fg, bg, bd) = StatusBadgePalette(status);
+        return CreateStatusBadge(customText ?? status.ToString(), fg, bg, bd);
+    }
+
+    public static Border CreateActionBadge(string? svnAction, string? customText = null, bool isConflictOrError = false, bool isRelated = true)
+    {
+        var (fg, bg, bd) = ActionBadgePalette(svnAction, isConflictOrError, isRelated);
+        return CreateStatusBadge(customText ?? (svnAction ?? string.Empty), fg, bg, bd);
+    }
+
+    public static Control CreateFileTypeIcon(string path, bool isDirectory = false, double size = 15)
+        => FileTypeIconProvider.CreateIconControl(path, isDirectory, size);
+
+    public static TextBlock CreateStatusPathText(string displayPath, string fgBrushKey, double fontSize = 12.5, bool semiBold = false)
+    {
+        var tb = new TextBlock
+        {
+            Text = displayPath,
+            FontSize = fontSize,
+            FontWeight = semiBold ? FontWeight.SemiBold : FontWeight.Medium,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        tb[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(fgBrushKey);
+        return tb;
+    }
+
+    public static DockPanel CreateIconPathPanel(
+        string displayPath,
+        string fgBrushKey,
+        string iconLookupPath,
+        bool isDirectory,
+        double fontSize = 12.5,
+        bool semiBold = false,
+        double opacity = 1.0)
+    {
+        var panel = new DockPanel
+        {
+            LastChildFill = true,
+            VerticalAlignment = VerticalAlignment.Center,
+            Opacity = opacity
+        };
+        var icon = CreateFileTypeIcon(iconLookupPath, isDirectory);
+        DockPanel.SetDock(icon, Dock.Left);
+        panel.Children.Add(icon);
+        panel.Children.Add(CreateStatusPathText(displayPath, fgBrushKey, fontSize, semiBold));
+        return panel;
+    }
+
     public static IBrush StatusBrush(SvnItemStatus status) => status switch
     {
-        SvnItemStatus.Conflicted => ThemeBrush("DangerTextBrush", "#DC2626"),
+        SvnItemStatus.Conflicted => ThemeBrush("DangerTextBrush", "#B91C1C"),
         SvnItemStatus.Modified or SvnItemStatus.Replaced => ThemeBrush("AccentRevBrush", "#1D4ED8"),
         SvnItemStatus.Added => ThemeBrush("SuccessTextBrush", "#15803D"),
         SvnItemStatus.Deleted or SvnItemStatus.Missing => ThemeBrush("WarnTextBrush", "#B45309"),
-        SvnItemStatus.Unversioned => ThemeBrush("MutedTextBrush", "#64748B"),
-        _ => ThemeBrush("SuccessTextBrush", "#15803D")
+        SvnItemStatus.Unversioned or SvnItemStatus.Ignored => ThemeBrush("UnversionedTextBrush", "#64748B"),
+        SvnItemStatus.Normal => ThemeBrush("PrimaryTextBrush", "#111827"),
+        _ => ThemeBrush("PrimaryTextBrush", "#111827")
     };
 
     /// <summary>
@@ -955,8 +1070,11 @@ public static class UiKit
             IsChecked = row.IsChecked,
             IsEnabled = row.CanBatchCheck,
             Content = content,
-            MinHeight = 18,
-            Padding = new Thickness(4, 0, 0, 0),
+            MinHeight = 14,
+            Height = 16,
+            MinWidth = 14,
+            Padding = new Thickness(content is null ? 0 : 4, 0, 0, 0),
+            Margin = new Thickness(0, 0, 5, 0),
             VerticalAlignment = VerticalAlignment.Center
         };
 

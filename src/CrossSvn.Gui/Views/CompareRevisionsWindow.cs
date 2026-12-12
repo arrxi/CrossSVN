@@ -51,30 +51,35 @@ public sealed class CompareRevisionsWindow : Window
             ItemTemplate = new FuncDataTemplate<SvnDiffSummaryItem>((item, _) =>
             {
                 if (item is null) return new Panel();
-                var brush = item.ItemStatus switch
-                {
-                    "added" => UiKit.ThemeBrush("SuccessTextBrush", "#15803D"),
-                    "deleted" => UiKit.ThemeBrush("DangerTextBrush", "#DC2626"),
-                    _ => UiKit.ThemeBrush("AccentRevBrush", "#1D4ED8")
-                };
+                var (fgKey, _, _) = UiKit.ActionBadgePalette(item.ItemStatus);
+                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("108,70,*,84"), Margin = new Thickness(4, 1) };
+                grid.Children.Add(UiKit.CreateActionBadge(item.ItemStatus, item.ItemStatus.ToUpperInvariant()));
 
-                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("100,70,*,80"), Margin = new Thickness(6, 2) };
-                grid.Children.Add(new TextBlock { Text = item.ItemStatus.ToUpperInvariant(), Foreground = brush, FontWeight = FontWeight.Bold });
-
-                var kindTxt = new TextBlock { Text = item.Kind, Opacity = 0.7 };
+                var kindTxt = new TextBlock { Text = item.Kind, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+                kindTxt[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("MutedTextBrush");
                 Grid.SetColumn(kindTxt, 1);
                 grid.Children.Add(kindTxt);
 
-                var pathTxt = new TextBlock { Text = Uri.UnescapeDataString(item.PathOrUrl), TextTrimming = TextTrimming.CharacterEllipsis };
-                Grid.SetColumn(pathTxt, 2);
-                grid.Children.Add(pathTxt);
+                var decodedPath = Uri.UnescapeDataString(item.PathOrUrl);
+                var pathPanel = UiKit.CreateIconPathPanel(
+                    decodedPath,
+                    fgKey,
+                    decodedPath,
+                    string.Equals(item.Kind, "dir", StringComparison.OrdinalIgnoreCase),
+                    fontSize: 12.5);
+                pathPanel.Margin = new Thickness(0, 0, 8, 0);
+                ToolTip.SetTip(pathPanel, decodedPath);
+                Grid.SetColumn(pathPanel, 2);
+                grid.Children.Add(pathPanel);
 
                 var propTxt = new TextBlock
                 {
                     Text = item.PropsModified ? "属性变更" : "-",
-                    Opacity = 0.75,
+                    VerticalAlignment = VerticalAlignment.Center,
                     FontSize = 12
                 };
+                propTxt[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(
+                    item.PropsModified ? "AccentRevBrush" : "MutedTextBrush");
                 Grid.SetColumn(propTxt, 3);
                 grid.Children.Add(propTxt);
 

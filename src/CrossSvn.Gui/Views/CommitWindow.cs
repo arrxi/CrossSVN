@@ -143,14 +143,11 @@ public sealed class CommitWindow : Window
 
         var listHeaderGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("3*,95,75,75,110"),
-            Margin = new Thickness(6, 2)
+            ColumnDefinitions = new ColumnDefinitions("*,120"),
+            Margin = new Thickness(8, 5)
         };
         AddHeader(listHeaderGrid, 0, "路径");
         AddHeader(listHeaderGrid, 1, "状态");
-        AddHeader(listHeaderGrid, 2, "属性");
-        AddHeader(listHeaderGrid, 3, "远端");
-        AddHeader(listHeaderGrid, 4, "锁 / 标记");
 
         var listHeaderBar = new Border
         {
@@ -171,72 +168,32 @@ public sealed class CommitWindow : Window
                 var grid = new Grid
                 {
                     Background = Brushes.Transparent,
-                    ColumnDefinitions = new ColumnDefinitions("3*,95,75,75,110"),
+                    ColumnDefinitions = new ColumnDefinitions("*,120"),
                     Margin = new Thickness(2, 0)
                 };
 
                 var cb = UiKit.CreateBatchCheckBox(listBox!, row, ValidateCommitReady);
-                var pathTxt = new TextBlock
-                {
-                    Text = row.Entry.IsMacOsPackage ? $"📦 {row.Entry.RelativePath}" : row.Entry.RelativePath,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                };
-                if (row.Entry.ItemStatus == SvnItemStatus.Modified)
-                    UiKit.ApplyStatusForeground(pathTxt, row.Entry.ItemStatus);
+                bool isDir = row.Entry.IsMacOsPackage || Directory.Exists(row.Entry.FullPath);
+                var fileIcon = UiKit.CreateFileTypeIcon(row.Entry.FullPath, isDir);
+                var displayPath = row.Entry.IsMacOsPackage ? $"📦 {row.Entry.RelativePath}" : row.Entry.RelativePath;
+                var pathTxt = UiKit.CreateStatusPathText(
+                    displayPath,
+                    UiKit.StatusBrushKey(row.Entry.ItemStatus),
+                    fontSize: 12.5,
+                    semiBold: row.Entry.ItemStatus == SvnItemStatus.Conflicted);
+                ToolTip.SetTip(pathTxt, row.Entry.FullPath);
 
-                var pathCell = new DockPanel { LastChildFill = true };
+                var pathCell = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 8, 0) };
                 DockPanel.SetDock(cb, Dock.Left);
+                DockPanel.SetDock(fileIcon, Dock.Left);
                 pathCell.Children.Add(cb);
+                pathCell.Children.Add(fileIcon);
                 pathCell.Children.Add(pathTxt);
                 grid.Children.Add(pathCell);
 
-                var statusTxt = new TextBlock
-                {
-                    Text = row.Entry.ItemStatus.ToString(),
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                UiKit.ApplyStatusForeground(statusTxt, row.Entry.ItemStatus);
-                Grid.SetColumn(statusTxt, 1);
-                grid.Children.Add(statusTxt);
-
-                var propTxt = new TextBlock
-                {
-                    Text = row.Entry.PropsStatus == SvnItemStatus.None ? "-" : row.Entry.PropsStatus.ToString(),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Opacity = 0.85
-                };
-                Grid.SetColumn(propTxt, 2);
-                grid.Children.Add(propTxt);
-
-                var remoteTxt = new TextBlock
-                {
-                    Text = row.Entry.HasRemoteChange ? $"远端:{row.Entry.RemoteItemStatus}" : "-",
-                    Foreground = row.Entry.HasRemoteChange
-                        ? UiKit.ThemeBrush("WarnTextBrush", "#B45309")
-                        : UiKit.ThemeBrush("MutedTextBrush", "#64748B"),
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                Grid.SetColumn(remoteTxt, 3);
-                grid.Children.Add(remoteTxt);
-
-                var flags = new List<string>();
-                if (row.RestoreAfterCommit) flags.Add("🔄提交后恢复");
-                if (!string.IsNullOrEmpty(row.Entry.Changelist)) flags.Add($"[{row.Entry.Changelist}]");
-                if (row.Entry.IsSwitched) flags.Add("Switched!");
-                if (row.Entry.IsLockedLocal) flags.Add($"🔒{row.Entry.LockOwner}");
-                if (!string.IsNullOrEmpty(row.Entry.RemoteLockOwner)) flags.Add($"远端锁:{row.Entry.RemoteLockOwner}");
-                var flagTxt = new TextBlock
-                {
-                    Text = flags.Count > 0 ? string.Join(" ", flags) : "-",
-                    Foreground = (row.Entry.IsSwitched || row.RestoreAfterCommit)
-                        ? UiKit.ThemeBrush("WarnTextBrush", "#B45309")
-                        : UiKit.ThemeBrush("MutedTextBrush", "#64748B"),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    FontSize = 11.5
-                };
-                Grid.SetColumn(flagTxt, 4);
-                grid.Children.Add(flagTxt);
+                var statusBadge = UiKit.CreateStatusBadge(row.Entry.ItemStatus);
+                Grid.SetColumn(statusBadge, 1);
+                grid.Children.Add(statusBadge);
 
                 grid.ContextRequested += (_, _) => EnsureRowSelectedOnRightClick(listBox!, row);
                 grid.ContextMenu = BuildRowContextMenu(listBox, row);
@@ -438,14 +395,25 @@ public sealed class CommitWindow : Window
                 includeIgnored: _showIgnoredCheck.IsChecked == true,
                 checkRemoteRepository: checkRemote);
 
-            var prevByPath = _hasLoadedOnce
-                ? _allRows.ToDictionary(r => Path.GetFullPath(r.Entry.FullPath), StringComparer.OrdinalIgnoreCase)
-                : null;
+            Dictionary<string, SelectableStatusRow>? prevByPath = null;
+            if (_hasLoadedOnce)
+            {
+                prevByPath = new Dictionary<string, SelectableStatusRow>(StringComparer.OrdinalIgnoreCase);
+                foreach (var r in _allRows)
+                {
+                    var key = Path.GetFullPath(r.Entry.FullPath);
+                    // On Windows, case-only renames or Missing+Unversioned pairs can emit two entries with the same
+                    // case-insensitive path; keep the first (versioned) entry instead of throwing duplicate key errors.
+                    prevByPath.TryAdd(key, r);
+                }
+            }
 
             _allRows = entries
                 .Where(e => checkRemote
                     ? (e.ItemStatus != SvnItemStatus.Normal || e.PropsStatus != SvnItemStatus.None || e.HasRemoteChange || e.IsSwitched)
                     : (e.ItemStatus != SvnItemStatus.Normal || e.PropsStatus != SvnItemStatus.None || e.IsSwitched))
+                .OrderBy(e => UiKit.StatusSortRank(e.ItemStatus))
+                .ThenBy(e => e.RelativePath, StringComparer.OrdinalIgnoreCase)
                 .Select(e =>
                 {
                     bool defaultCheck = !e.IsSystemJunk &&

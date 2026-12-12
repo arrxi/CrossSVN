@@ -1558,14 +1558,29 @@ namespace
             pushItem(outTop, outTopCount, "update", L"SVN 更新 (Update)", L"update.ico");
             pushItem(outTop, outTopCount, "commit", L"SVN 提交 (Commit)...", L"commit.ico");
 
-            pushItem(outSub, outSubCount, "diff", L"SVN 对比差异 (Diff)...", L"repostatus.ico");
             pushItem(outSub, outSubCount, "show_log", L"SVN 查看日志 (Show Log)...", L"log.ico");
             pushItem(outSub, outSubCount, "repo_browser", L"SVN 版本浏览器 (Repo-Browser)...", L"repobrowser.ico");
             pushItem(outSub, outSubCount, "check_mods", L"SVN 检查修改 (Check Modifications)...", L"repostatus.ico");
+            pushItem(outSub, outSubCount, "diff", L"SVN 对比差异 (Diff)...", L"repostatus.ico");
+            pushItem(outSub, outSubCount, "revisiongraph", L"SVN 分支演进图谱 (Revision Graph)...", L"graph.ico");
+            pushItem(outSub, outSubCount, "comparerevisions", L"SVN 对比版本与增量包 (Compare)...", L"repostatus.ico");
             pushItem(outSub, outSubCount, "-", L"-", L"");
+            pushItem(outSub, outSubCount, "resolve", L"SVN 解决冲突 (Resolve)...", L"resolve.ico");
             pushItem(outSub, outSubCount, "revert", L"SVN 安全还原 (Revert)...", L"revert.ico");
             pushItem(outSub, outSubCount, "cleanup", L"SVN 深度清理 (Clean up)...", L"cleanup.ico");
+            pushItem(outSub, outSubCount, "get_lock", L"SVN 获取排他锁 (Get Lock)...", L"lock.ico");
+            pushItem(outSub, outSubCount, "release_lock", L"SVN 释放锁 (Release Lock)...", L"unlock.ico");
             pushItem(outSub, outSubCount, "-", L"-", L"");
+            pushItem(outSub, outSubCount, "branch", L"SVN 分支与标签 (Branch/Tag)...", L"branch.ico");
+            pushItem(outSub, outSubCount, "switch", L"SVN 切换分支 (Switch)...", L"switch.ico");
+            pushItem(outSub, outSubCount, "merge", L"SVN 三模式合并向导 (Merge)...", L"merge.ico");
+            pushItem(outSub, outSubCount, "maintenance", L"SVN 重定位与导入导出 (Maintenance)...", L"relocate.ico");
+            pushItem(outSub, outSubCount, "-", L"-", L"");
+            pushItem(outSub, outSubCount, "add", L"SVN 添加 (Add)", L"Overlays\\overlay_added.ico");
+            pushItem(outSub, outSubCount, "shelve", L"SVN 搁置与补丁 (Shelve/Patch)...", L"shelve.ico");
+            pushItem(outSub, outSubCount, "properties", L"SVN 属性与元数据 (Properties)...", L"properties.ico");
+            pushItem(outSub, outSubCount, "-", L"-", L"");
+            pushItem(outSub, outSubCount, "monitor", L"SVN 托盘仓库监控器 (Project Monitor)...", L"monitor.ico");
             pushItem(outSub, outSubCount, "settings", L"SVN 设置与控制中心 (Settings)...", L"app.ico");
             return;
         }

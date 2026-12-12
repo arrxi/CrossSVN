@@ -4,40 +4,74 @@ using System.Security.Cryptography;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
-using Avalonia.Threading;
+using CrossSvn.Core.Diff;
 using CrossSvn.Core.Engine;
+using CrossSvn.Core.Models;
 using CrossSvn.Gui.Services;
 
 namespace CrossSvn.Gui.Views;
 
 /// <summary>
-/// Progressive Two-Layer Binary &amp; Virtualized Random-Access Hex/ASCII Diff Viewer (PRD Chapter 6):
-/// - Layer 1 (Instant): File size, byte delta, modification timestamp, streaming background CRC32 / MD5 / SHA-256 comparison,
-///   one-click overwrite local file with BASE/Left version, and external tool launch.
-/// - Layer 2 (On-Demand): Random-access 16-byte Hex + ASCII dual-column comparison supporting multi-GB files without full RAM load,
-///   F7 / Shift+F7 streaming byte-diff jump, and Little/Big-Endian Data Inspector (`Int8..Int64`, `Float32`, `Double64`, `UTF-8`).
+/// Progressive Two-Layer Binary, Byte-Level Hex/ASCII &amp; Printable Strings Diff Viewer:
+/// - Layer 1 (Instant): File size, byte delta, modification timestamp, streaming CRC32 / MD5 / SHA-256,
+///   diff byte/hunk statistics, one-click switch to Text Diff, overwrite local with BASE, and external tool launch.
+/// - Layer 2 (Auto-expanded for &lt;= 10 MB, on-demand for multi-GB):
+///   1) Byte-level highlighted 16-byte Hex + ASCII dual-column diff with Diff-Only filter, F7/Shift+F7 jump,
+///      and Little/Big-Endian Data Inspector (`Int8..Int64`, `Float32`, `Double64`, `UTF-8`).
+///   2) Printable UTF-8/ASCII Strings Diff tab for quick inspection of serialized assets / Protobuf / `.bytes`.
 /// </summary>
 public sealed class BinaryHexDiffWindow : Window
 {
     private const int BytesPerRow = 16;
     private const int PageRowCount = 64; // 1 KB slice per viewport page for instant rendering
+    private const long AutoExpandMaxBytes = 10L * 1024 * 1024; // 10 MB
+    private const long FullDiffScanMaxBytes = 4L * 1024 * 1024; // 4 MB for full Diff-Only & Strings Diff scan
 
     public sealed record HexCompareRow(
         long Offset,
         string OffsetHex,
-        string LeftHex,
-        string LeftAscii,
-        string RightHex,
-        string RightAscii,
-        bool HasDiff)
+        byte[] LeftBytes,
+        int LeftCount,
+        byte[] RightBytes,
+        int RightCount,
+        bool HasDiff,
+        bool IsGapSeparator = false,
+        string? GapLabel = null)
     {
-        public string DisplayLine =>
-            $"{(HasDiff ? "≠" : " ")} {OffsetHex}   {LeftHex,-48} |{LeftAscii,-16}|   ‖   {RightHex,-48} |{RightAscii,-16}|";
+        public string LeftHex => FormatHexRow(LeftBytes, 0, LeftCount);
+        public string LeftAscii => FormatAsciiRow(LeftBytes, 0, LeftCount);
+        public string RightHex => FormatHexRow(RightBytes, 0, RightCount);
+        public string RightAscii => FormatAsciiRow(RightBytes, 0, RightCount);
+
+        public string DisplayLine => IsGapSeparator
+            ? (GapLabel ?? "···")
+            : $"{(HasDiff ? "≠" : " ")} {OffsetHex}   {LeftHex,-48} |{LeftAscii,-16}|   ‖   {RightHex,-48} |{RightAscii,-16}|";
+
+        public int FirstDiffByteInRow()
+        {
+            int max = Math.Max(LeftCount, RightCount);
+            for (int i = 0; i < max; i++)
+            {
+                if (i >= LeftCount || i >= RightCount || LeftBytes[i] != RightBytes[i])
+                    return i;
+            }
+            return 0;
+        }
     }
+
+    private sealed record StringDiffRow(string Marker, string Text, bool IsAdded, bool IsRemoved);
+
+    private sealed record BinaryDiffStats(
+        long DiffByteCount,
+        int DiffHunkCount,
+        long? FirstDiffOffset,
+        bool Truncated);
 
     private readonly string _pathOrUrl;
     private readonly string? _leftRev;
@@ -55,6 +89,8 @@ public sealed class BinaryHexDiffWindow : Window
     private long _maxLength;
     private long _currentPageBaseOffset;
     private long _selectedByteOffset;
+    private bool _stringsLoaded;
+    private List<StringDiffRow> _allStringRows = [];
 
     // Layer 1 Summary Controls
     private readonly TextBlock _leftTitleTb;
@@ -62,6 +98,7 @@ public sealed class BinaryHexDiffWindow : Window
     private readonly TextBlock _leftSizeTb;
     private readonly TextBlock _rightSizeTb;
     private readonly TextBlock _deltaSizeTb;
+    private readonly TextBlock _diffSummaryTb;
     private readonly TextBlock _leftMtimeTb;
     private readonly TextBlock _rightMtimeTb;
     private readonly TextBlock _hashStatusBadge;
@@ -74,14 +111,21 @@ public sealed class BinaryHexDiffWindow : Window
     private readonly Button _adoptLeftBtn;
     private readonly Button _toggleHexBtn;
 
-    // Layer 2 Hex Diff & Data Inspector Controls
+    // Layer 2 Multi-Tab Hex Diff & Strings Diff Controls
     private readonly Border _hexSectionHost;
+    private readonly TabControl _diffTabs;
     private readonly ListBox _hexListBox;
+    private readonly CheckBox _onlyDiffRowsCheck;
     private readonly TextBox _offsetJumpBox;
     private readonly TextBlock _pageRangeInfoTb;
     private readonly ComboBox _endianCombo;
     private readonly TextBlock _inspectorLeftTb;
     private readonly TextBlock _inspectorRightTb;
+
+    // Strings Diff Tab Controls
+    private readonly TextBlock _stringsSummaryTb;
+    private readonly CheckBox _onlyChangedStringsCheck;
+    private readonly ListBox _stringsListBox;
 
     public bool IsHexExpanded => _hexSectionHost.IsVisible;
     public long MaxFileLength => _maxLength;
@@ -102,25 +146,26 @@ public sealed class BinaryHexDiffWindow : Window
         Title = !string.IsNullOrEmpty(explicitLeftFilePath)
             ? $"CrossSVN - 二进制摘要与十六进制对比器 - {Path.GetFileName(explicitLeftFilePath)} ↔ {Path.GetFileName(pathOrUrl)}"
             : $"CrossSVN - 二进制摘要与十六进制对比器 (Binary & Hex Diff) - {Path.GetFileName(pathOrUrl)}";
-        Width = 1180;
-        Height = 740;
+        Width = 1220;
+        Height = 760;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        _leftTitleTb = MakeText("左侧版本 (BASE)", 13, FontWeight.SemiBold);
-        _rightTitleTb = MakeText("右侧版本 (WORKING)", 13, FontWeight.SemiBold);
-        _leftSizeTb = MakeText("-", 12.5);
-        _rightSizeTb = MakeText("-", 12.5);
-        _deltaSizeTb = MakeText("-", 12.5, FontWeight.SemiBold);
-        _leftMtimeTb = MakeText("-", 12, muted: true);
-        _rightMtimeTb = MakeText("-", 12, muted: true);
+        _leftTitleTb = MakeText("左侧版本 (BASE)", 12.5, FontWeight.SemiBold);
+        _rightTitleTb = MakeText("右侧版本 (WORKING)", 12.5, FontWeight.SemiBold);
+        _leftSizeTb = MakeText("-", 12);
+        _rightSizeTb = MakeText("-", 12);
+        _deltaSizeTb = MakeText("-", 12, FontWeight.SemiBold);
+        _diffSummaryTb = MakeText("正在扫描字节差异…", 12, muted: true);
+        _leftMtimeTb = MakeText("-", 11.5, muted: true);
+        _rightMtimeTb = MakeText("-", 11.5, muted: true);
         _hashStatusBadge = MakeText("正在后台流式计算摘要…", 12.5, FontWeight.SemiBold);
 
-        _leftCrcTb = MakeMonoText("计算中…");
-        _rightCrcTb = MakeMonoText("计算中…");
-        _leftMd5Tb = MakeMonoText("计算中…");
-        _rightMd5Tb = MakeMonoText("计算中…");
-        _leftShaTb = MakeMonoText("计算中…");
-        _rightShaTb = MakeMonoText("计算中…");
+        _leftCrcTb = MakeMonoText("计算中…", 11.5);
+        _rightCrcTb = MakeMonoText("计算中…", 11.5);
+        _leftMd5Tb = MakeMonoText("计算中…", 11.5);
+        _rightMd5Tb = MakeMonoText("计算中…", 11.5);
+        _leftShaTb = MakeMonoText("计算中…", 11.5);
+        _rightShaTb = MakeMonoText("计算中…", 11.5);
 
         _adoptLeftBtn = UiKit.MakeButton("采用左侧版本覆盖本地", async (_, _) => await OverwriteLocalWithLeftAsync());
         _adoptLeftBtn.IsVisible = _isLocalEditable;
@@ -130,10 +175,22 @@ public sealed class BinaryHexDiffWindow : Window
         _offsetJumpBox = new TextBox
         {
             Watermark = "跳转偏移 (如 0x0010 或 256)",
-            Width = 180,
+            Width = 175,
             FontFamily = new FontFamily("Cascadia Mono, Menlo, Consolas, monospace")
         };
-        _pageRangeInfoTb = MakeText("0x00000000", 12, muted: true);
+        _pageRangeInfoTb = MakeText("0x00000000", 11.5, muted: true);
+
+        _onlyDiffRowsCheck = new CheckBox
+        {
+            Content = "仅显示差异行",
+            IsChecked = false,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _onlyDiffRowsCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (_hexSectionHost is { IsVisible: true })
+                RefreshHexRows();
+        };
 
         _endianCombo = new ComboBox
         {
@@ -143,30 +200,41 @@ public sealed class BinaryHexDiffWindow : Window
         };
         _endianCombo.SelectionChanged += (_, _) => RefreshDataInspector(_selectedByteOffset);
 
-        _inspectorLeftTb = MakeMonoText("点击上方任意十六进制行以解析该偏移处的数值类型", 11);
-        _inspectorRightTb = MakeMonoText("-", 11);
+        _inspectorLeftTb = MakeMonoText("点击上方任意十六进制行以解析该偏移处的数值类型", 11.5);
+        _inspectorRightTb = MakeMonoText("-", 11.5);
 
         _hexListBox = new ListBox
         {
-            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<HexCompareRow>((row, _) =>
-            {
-                if (row is null) return new Panel();
-                var tb = MakeMonoText(row.DisplayLine, 11.5);
-                if (row.HasDiff)
-                {
-                    tb.FontWeight = FontWeight.SemiBold;
-                    tb[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("DangerTextBrush");
-                }
-                return tb;
-            })
+            ItemTemplate = new FuncDataTemplate<HexCompareRow>((row, _) => BuildHexRowControl(row))
         };
         _hexListBox.SelectionChanged += (_, _) =>
         {
-            if (_hexListBox.SelectedItem is HexCompareRow row)
+            if (_hexListBox.SelectedItem is HexCompareRow row && !row.IsGapSeparator)
             {
-                _selectedByteOffset = row.Offset;
-                RefreshDataInspector(row.Offset);
+                _selectedByteOffset = row.Offset + (row.HasDiff ? row.FirstDiffByteInRow() : 0);
+                RefreshDataInspector(_selectedByteOffset);
             }
+        };
+
+        _stringsSummaryTb = MakeText("正在提取可读字符串…", 12, muted: true);
+        _onlyChangedStringsCheck = new CheckBox
+        {
+            Content = "仅显示变更字符串",
+            IsChecked = true,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _onlyChangedStringsCheck.IsCheckedChanged += (_, _) => ApplyStringsFilter();
+
+        _stringsListBox = new ListBox
+        {
+            ItemTemplate = new FuncDataTemplate<StringDiffRow>((row, _) => BuildStringDiffRowControl(row))
+        };
+
+        _diffTabs = new TabControl();
+        _diffTabs.SelectionChanged += (_, _) =>
+        {
+            if (_diffTabs.SelectedIndex == 1 && !_stringsLoaded)
+                _ = LoadStringsDiffAsync();
         };
 
         _hexSectionHost = BuildHexLayerSection();
@@ -200,6 +268,7 @@ public sealed class BinaryHexDiffWindow : Window
 
     private Control BuildMainLayout()
     {
+        var openAsTextBtn = UiKit.MakeButton("以文本方式对比", (_, _) => OpenAsTextDiff());
         var extBtn = UiKit.MakeButton("外部工具打开", async (_, _) =>
         {
             await DialogRouter.OpenOrLaunchDiffAsync(this, _pathOrUrl, _leftRev, _rightRev, forceExternal: true);
@@ -208,41 +277,42 @@ public sealed class BinaryHexDiffWindow : Window
 
         var topBar = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto,Auto,Auto"),
             Margin = new Thickness(0, 0, 0, 8),
             VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 _hashStatusBadge,
-                new Border { Margin = new Thickness(6, 0, 0, 0), Child = _adoptLeftBtn, [Grid.ColumnProperty] = 1 },
-                new Border { Margin = new Thickness(6, 0, 0, 0), Child = _toggleHexBtn, [Grid.ColumnProperty] = 2 },
-                new Border { Margin = new Thickness(6, 0, 0, 0), Child = extBtn, [Grid.ColumnProperty] = 3 },
-                new Border { Margin = new Thickness(6, 0, 0, 0), Child = closeBtn, [Grid.ColumnProperty] = 4 }
+                new Border { Margin = new Thickness(6, 0, 0, 0), Child = openAsTextBtn, [Grid.ColumnProperty] = 1 },
+                new Border { Margin = new Thickness(6, 0, 0, 0), Child = _adoptLeftBtn, [Grid.ColumnProperty] = 2 },
+                new Border { Margin = new Thickness(6, 0, 0, 0), Child = _toggleHexBtn, [Grid.ColumnProperty] = 3 },
+                new Border { Margin = new Thickness(6, 0, 0, 0), Child = extBtn, [Grid.ColumnProperty] = 4 },
+                new Border { Margin = new Thickness(6, 0, 0, 0), Child = closeBtn, [Grid.ColumnProperty] = 5 }
             }
         };
         DockPanel.SetDock(topBar, Dock.Top);
 
-        // Layer 1 Summary Comparison Card
+        // Layer 1 Compact Summary Comparison Card
         var summaryGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("110,*,16,*"),
+            ColumnDefinitions = new ColumnDefinitions("96,*,16,*"),
             RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,Auto")
         };
 
         AddSummaryRow(summaryGrid, 0, "对比目标:", _leftTitleTb, _rightTitleTb);
         AddSummaryRow(summaryGrid, 1, "文件大小:", _leftSizeTb, _rightSizeTb);
         AddSummaryRow(summaryGrid, 2, "修改时间:", _leftMtimeTb, _rightMtimeTb);
-        AddSummaryRow(summaryGrid, 3, "体积变化:", _deltaSizeTb, MakeText("支持任意超大文件随机切片读取（零全量内存占用）", 11.5, muted: true));
+        AddSummaryRow(summaryGrid, 3, "差异概览:", _deltaSizeTb, _diffSummaryTb);
         AddSummaryRow(summaryGrid, 4, "CRC32:", _leftCrcTb, _rightCrcTb);
         AddSummaryRow(summaryGrid, 5, "MD5:", _leftMd5Tb, _rightMd5Tb);
         AddSummaryRow(summaryGrid, 6, "SHA-256:", _leftShaTb, _rightShaTb);
 
-        var layer1Card = UiKit.MakeCard(summaryGrid, padding: new Thickness(12, 10), margin: new Thickness(0, 0, 0, 8));
+        var layer1Card = UiKit.MakeCard(summaryGrid, padding: new Thickness(10, 8), margin: new Thickness(0, 0, 0, 6));
         DockPanel.SetDock(layer1Card, Dock.Top);
 
         return new DockPanel
         {
-            Margin = new Thickness(12),
+            Margin = new Thickness(10),
             Children =
             {
                 topBar,
@@ -252,12 +322,26 @@ public sealed class BinaryHexDiffWindow : Window
         };
     }
 
+    private void OpenAsTextDiff()
+    {
+        Window textWin;
+        if (!string.IsNullOrEmpty(_explicitLeftFilePath))
+        {
+            textWin = DiffMergeWindow.CreateForTwoLocalFiles(_explicitLeftFilePath, _pathOrUrl);
+        }
+        else
+        {
+            textWin = DiffMergeWindow.CreateForPathDiff(_pathOrUrl, _leftRev, _rightRev);
+        }
+        UiKit.ShowStandaloneAndClose(textWin, this);
+    }
+
     private void AddSummaryRow(Grid g, int row, string label, Control leftCtrl, Control rightCtrl)
     {
-        var lbl = MakeText(label, 12, FontWeight.SemiBold, muted: true);
-        lbl.Margin = new Thickness(0, 2);
-        leftCtrl.Margin = new Thickness(0, 2);
-        rightCtrl.Margin = new Thickness(0, 2);
+        var lbl = MakeText(label, 11.5, FontWeight.SemiBold, muted: true);
+        lbl.Margin = new Thickness(0, 1.5);
+        leftCtrl.Margin = new Thickness(0, 1.5);
+        rightCtrl.Margin = new Thickness(0, 1.5);
         Grid.SetRow(lbl, row);
         Grid.SetColumn(lbl, 0);
 
@@ -274,8 +358,16 @@ public sealed class BinaryHexDiffWindow : Window
 
     private Border BuildHexLayerSection()
     {
-        var prevPageBtn = UiKit.MakeButton("◀ 上一页 (-1KB)", (_, _) => LoadHexPageAt(_currentPageBaseOffset - PageRowCount * BytesPerRow));
-        var nextPageBtn = UiKit.MakeButton("下一页 (+1KB) ▶", (_, _) => LoadHexPageAt(_currentPageBaseOffset + PageRowCount * BytesPerRow));
+        var prevPageBtn = UiKit.MakeButton("◀ 上一页 (-1KB)", (_, _) =>
+        {
+            _onlyDiffRowsCheck.IsChecked = false;
+            LoadHexPageAt(_currentPageBaseOffset - PageRowCount * BytesPerRow);
+        });
+        var nextPageBtn = UiKit.MakeButton("下一页 (+1KB) ▶", (_, _) =>
+        {
+            _onlyDiffRowsCheck.IsChecked = false;
+            LoadHexPageAt(_currentPageBaseOffset + PageRowCount * BytesPerRow);
+        });
         var goBtn = UiKit.MakeButton("跳转地址", (_, _) => JumpToEnteredAddress());
         var prevDiffBtn = UiKit.MakeButton("⬆ 上一差异 (Shift+F7)", async (_, _) => await ScanAndJumpToDiffOffsetAsync(forward: false));
         var nextDiffBtn = UiKit.MakeButton("⬇ 下一差异 (F7)", async (_, _) => await ScanAndJumpToDiffOffsetAsync(forward: true));
@@ -283,7 +375,7 @@ public sealed class BinaryHexDiffWindow : Window
         var hexToolbar = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
-            Margin = new Thickness(0, 0, 0, 6),
+            Margin = new Thickness(0, 4, 0, 5),
             Children =
             {
                 WithMargin(prevPageBtn),
@@ -292,6 +384,7 @@ public sealed class BinaryHexDiffWindow : Window
                 WithMargin(goBtn),
                 WithMargin(prevDiffBtn),
                 WithMargin(nextDiffBtn),
+                WithMargin(_onlyDiffRowsCheck),
                 WithMargin(_endianCombo),
                 _pageRangeInfoTb
             }
@@ -299,26 +392,27 @@ public sealed class BinaryHexDiffWindow : Window
         DockPanel.SetDock(hexToolbar, Dock.Top);
 
         var colHeader = MakeMonoText(
-            "  偏移地址     左侧十六进制 (16 Bytes)                          |ASCII           |   ‖   右侧十六进制 (16 Bytes)                          |ASCII           |",
+            "  偏移地址    左侧十六进制 (16 Bytes)                         |ASCII           |  ‖  右侧十六进制 (16 Bytes)                         |ASCII           |",
             11.5);
-        colHeader.Opacity = 0.75;
-        colHeader.Margin = new Thickness(8, 0, 0, 4);
+        colHeader[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("MutedTextBrush");
+        colHeader.FontWeight = FontWeight.SemiBold;
+        colHeader.Margin = new Thickness(6, 0, 0, 3);
         DockPanel.SetDock(colHeader, Dock.Top);
 
         var inspectorStack = new StackPanel
         {
-            Spacing = 3,
+            Spacing = 2,
             Children =
             {
-                MakeText("数据解释器 (Data Inspector — 选中行首偏移字节实时解码):", 11.5, FontWeight.SemiBold, muted: true),
+                MakeText("数据解释器 (Data Inspector — 选中行首个差异偏移实时解码):", 11.5, FontWeight.SemiBold, muted: true),
                 _inspectorLeftTb,
                 _inspectorRightTb
             }
         };
-        var inspectorCard = UiKit.MakeCard(inspectorStack, padding: new Thickness(10, 6), margin: new Thickness(0, 6, 0, 0));
+        var inspectorCard = UiKit.MakeCard(inspectorStack, padding: new Thickness(10, 5), margin: new Thickness(0, 6, 0, 0));
         DockPanel.SetDock(inspectorCard, Dock.Bottom);
 
-        var dock = new DockPanel
+        var hexTabContent = new DockPanel
         {
             Children =
             {
@@ -329,7 +423,206 @@ public sealed class BinaryHexDiffWindow : Window
             }
         };
 
-        return new Border { Child = dock };
+        // Tab 2: Printable Strings Diff
+        var stringsToolbar = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Margin = new Thickness(0, 4, 0, 6),
+            Children =
+            {
+                _stringsSummaryTb,
+                new Border { Margin = new Thickness(10, 0, 0, 0), Child = _onlyChangedStringsCheck, [Grid.ColumnProperty] = 1 }
+            }
+        };
+        DockPanel.SetDock(stringsToolbar, Dock.Top);
+
+        var stringsTabContent = new DockPanel
+        {
+            Children =
+            {
+                stringsToolbar,
+                UiKit.MakeSectionBorder(_stringsListBox)
+            }
+        };
+
+        _diffTabs.Items.Add(new TabItem { Header = "十六进制字节对比 (Hex Diff)", Content = hexTabContent });
+        _diffTabs.Items.Add(new TabItem { Header = "可读字符串差异 (Strings Diff)", Content = stringsTabContent });
+
+        return new Border { Child = _diffTabs };
+    }
+
+    private static Control BuildHexRowControl(HexCompareRow? row)
+    {
+        if (row is null) return new Panel();
+
+        if (row.IsGapSeparator)
+        {
+            var gapTb = MakeMonoText(row.GapLabel ?? "··· 跳过相同字节 ···", 11.5);
+            gapTb[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("MutedTextBrush");
+            gapTb.HorizontalAlignment = HorizontalAlignment.Center;
+            return gapTb;
+        }
+
+        var monoFont = new FontFamily("Cascadia Mono, Menlo, Consolas, monospace");
+        var tb = new TextBlock
+        {
+            FontFamily = monoFont,
+            FontSize = 11.5,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.None
+        };
+
+        var primaryBrush = UiKit.ThemeBrush("PrimaryTextBrush", "#111827");
+        var mutedBrush = UiKit.ThemeBrush("MutedTextBrush", "#4B5563");
+        var leftDiffFg = UiKit.ThemeBrush("DangerTextBrush", "#B91C1C");
+        var leftDiffBg = UiKit.ThemeBrush("DiffRemovedBgBrush", "#FEE2E2");
+        var rightDiffFg = UiKit.ThemeBrush("SuccessTextBrush", "#15803D");
+        var rightDiffBg = UiKit.ThemeBrush("DiffAddedBgBrush", "#DCFCE7");
+
+        var inlines = tb.Inlines!;
+        inlines.Add(new Run(row.HasDiff ? "≠ " : "  ")
+        {
+            Foreground = row.HasDiff ? leftDiffFg : mutedBrush,
+            FontWeight = row.HasDiff ? FontWeight.Bold : FontWeight.Normal
+        });
+        inlines.Add(new Run(row.OffsetHex + "  ")
+        {
+            Foreground = row.HasDiff ? leftDiffFg : mutedBrush,
+            FontWeight = row.HasDiff ? FontWeight.SemiBold : FontWeight.Normal
+        });
+
+        // Left 16 hex bytes with per-byte diff highlighting
+        AppendHexSideRuns(inlines, row.LeftBytes, row.LeftCount, row.RightBytes, row.RightCount, primaryBrush, leftDiffFg, leftDiffBg);
+        inlines.Add(new Run("|") { Foreground = mutedBrush });
+        AppendAsciiSideRuns(inlines, row.LeftBytes, row.LeftCount, row.RightBytes, row.RightCount, primaryBrush, leftDiffFg, leftDiffBg);
+        inlines.Add(new Run("|  ‖  ") { Foreground = mutedBrush });
+
+        // Right 16 hex bytes with per-byte diff highlighting
+        AppendHexSideRuns(inlines, row.RightBytes, row.RightCount, row.LeftBytes, row.LeftCount, primaryBrush, rightDiffFg, rightDiffBg);
+        inlines.Add(new Run("|") { Foreground = mutedBrush });
+        AppendAsciiSideRuns(inlines, row.RightBytes, row.RightCount, row.LeftBytes, row.LeftCount, primaryBrush, rightDiffFg, rightDiffBg);
+        inlines.Add(new Run("|") { Foreground = mutedBrush });
+
+        return tb;
+    }
+
+    private static void AppendHexSideRuns(
+        InlineCollection inlines,
+        byte[] selfBytes,
+        int selfCount,
+        byte[] otherBytes,
+        int otherCount,
+        IBrush normalFg,
+        IBrush diffFg,
+        IBrush diffBg)
+    {
+        var normalBuf = new StringBuilder(48);
+        void FlushNormal()
+        {
+            if (normalBuf.Length == 0) return;
+            inlines.Add(new Run(normalBuf.ToString()) { Foreground = normalFg });
+            normalBuf.Clear();
+        }
+
+        for (int i = 0; i < BytesPerRow; i++)
+        {
+            if (i == 8) normalBuf.Append(' ');
+            bool present = i < selfCount;
+            bool otherPresent = i < otherCount;
+            bool isDiff = present != otherPresent || (present && selfBytes[i] != otherBytes[i]);
+
+            if (isDiff)
+            {
+                FlushNormal();
+                string token = present ? selfBytes[i].ToString("X2", CultureInfo.InvariantCulture) : "  ";
+                inlines.Add(new Run(token)
+                {
+                    Foreground = diffFg,
+                    Background = diffBg,
+                    FontWeight = FontWeight.Bold
+                });
+                normalBuf.Append(' ');
+            }
+            else
+            {
+                normalBuf.Append(present ? selfBytes[i].ToString("X2", CultureInfo.InvariantCulture) : "  ");
+                normalBuf.Append(' ');
+            }
+        }
+        FlushNormal();
+    }
+
+    private static void AppendAsciiSideRuns(
+        InlineCollection inlines,
+        byte[] selfBytes,
+        int selfCount,
+        byte[] otherBytes,
+        int otherCount,
+        IBrush normalFg,
+        IBrush diffFg,
+        IBrush diffBg)
+    {
+        var normalBuf = new StringBuilder(16);
+        void FlushNormal()
+        {
+            if (normalBuf.Length == 0) return;
+            inlines.Add(new Run(normalBuf.ToString()) { Foreground = normalFg });
+            normalBuf.Clear();
+        }
+
+        for (int i = 0; i < BytesPerRow; i++)
+        {
+            bool present = i < selfCount;
+            bool otherPresent = i < otherCount;
+            bool isDiff = present != otherPresent || (present && selfBytes[i] != otherBytes[i]);
+            char ch = present ? (selfBytes[i] is >= 32 and <= 126 ? (char)selfBytes[i] : '.') : ' ';
+
+            if (isDiff)
+            {
+                FlushNormal();
+                inlines.Add(new Run(ch.ToString())
+                {
+                    Foreground = diffFg,
+                    Background = diffBg,
+                    FontWeight = FontWeight.Bold
+                });
+            }
+            else
+            {
+                normalBuf.Append(ch);
+            }
+        }
+        FlushNormal();
+    }
+
+    private static Control BuildStringDiffRowControl(StringDiffRow? row)
+    {
+        if (row is null) return new Panel();
+
+        var dock = new DockPanel { LastChildFill = true };
+        if (row.IsRemoved)
+            dock[!DockPanel.BackgroundProperty] = new DynamicResourceExtension("DiffRemovedBgBrush");
+        else if (row.IsAdded)
+            dock[!DockPanel.BackgroundProperty] = new DynamicResourceExtension("DiffAddedBgBrush");
+
+        var markerBadge = row.IsRemoved
+            ? UiKit.CreateStatusBadge("-", "DangerTextBrush", "StatusDangerBgBrush", "StatusDangerBorderBrush", 11)
+            : row.IsAdded
+                ? UiKit.CreateStatusBadge("+", "SuccessTextBrush", "StatusSuccessBgBrush", "StatusSuccessBorderBrush", 11)
+                : UiKit.CreateStatusBadge(" ", "MutedTextBrush", "StatusMutedBgBrush", "StatusMutedBorderBrush", 11);
+        markerBadge.Margin = new Thickness(2, 0, 8, 0);
+        DockPanel.SetDock(markerBadge, Dock.Left);
+        dock.Children.Add(markerBadge);
+
+        var textTb = MakeMonoText(row.Text, 12);
+        textTb[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(
+            row.IsRemoved ? "DangerTextBrush" : (row.IsAdded ? "SuccessTextBrush" : "MutedTextBrush"));
+        if (row.IsAdded || row.IsRemoved)
+            textTb.FontWeight = FontWeight.Medium;
+        ToolTip.SetTip(dock, row.Text);
+        dock.Children.Add(textTb);
+
+        return dock;
     }
 
     private static Control WithMargin(Control c)
@@ -420,10 +713,12 @@ public sealed class BinaryHexDiffWindow : Window
             var token = _cts.Token;
             var leftTask = Task.Run(() => ComputeStreamingHashes(_leftFilePath, token), token);
             var rightTask = Task.Run(() => ComputeStreamingHashes(_rightFilePath, token), token);
-            var results = await Task.WhenAll(leftTask, rightTask);
+            var statsTask = Task.Run(() => ComputeDiffStats(_leftFilePath, _rightFilePath, _maxLength, token), token);
+            await Task.WhenAll(leftTask, rightTask, statsTask);
 
-            var lHash = results[0];
-            var rHash = results[1];
+            var lHash = await leftTask;
+            var rHash = await rightTask;
+            var stats = await statsTask;
 
             _leftCrcTb.Text = lHash.Crc32;
             _rightCrcTb.Text = rHash.Crc32;
@@ -436,10 +731,30 @@ public sealed class BinaryHexDiffWindow : Window
                              string.Equals(lHash.Sha256, rHash.Sha256, StringComparison.OrdinalIgnoreCase) &&
                              lHash.Exists && rHash.Exists;
 
-            _hashStatusBadge.Text = identical
-                ? "✓ 二进制内容完全一致 (SHA-256 匹配)"
-                : "≠ 二进制内容存在差异（点击「展开十六进制对比视图」可按字节检视）";
+            if (identical)
+            {
+                _hashStatusBadge.Text = "✓ 二进制内容完全一致 (SHA-256 匹配)";
+                _diffSummaryTb.Text = "0 字节差异（完全相同）";
+            }
+            else
+            {
+                string truncNote = stats.Truncated ? "（仅统计前 4 MB）" : string.Empty;
+                string firstHex = stats.FirstDiffOffset.HasValue ? $"首处 0x{stats.FirstDiffOffset.Value:X8}" : "-";
+                _diffSummaryTb.Text = $"差异字节: {stats.DiffByteCount:N0} B | 差异块: {stats.DiffHunkCount:N0} 处 | {firstHex}{truncNote}";
+                _hashStatusBadge.Text = $"≠ 二进制内容存在差异（{stats.DiffByteCount:N0} 字节 / {stats.DiffHunkCount:N0} 处，{firstHex}）";
+            }
             _hashStatusBadge[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(identical ? "SuccessTextBrush" : "WarnTextBrush");
+
+            // Auto-expand Hex/Strings view for files <= 10 MB and jump directly to first difference
+            if (_maxLength > 0 && _maxLength <= AutoExpandMaxBytes)
+            {
+                _hexSectionHost.IsVisible = true;
+                _toggleHexBtn.Content = "收起十六进制对比视图";
+                long initialOffset = stats.FirstDiffOffset.HasValue
+                    ? (stats.FirstDiffOffset.Value / BytesPerRow) * BytesPerRow
+                    : 0;
+                LoadHexPageAt(initialOffset);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -475,6 +790,14 @@ public sealed class BinaryHexDiffWindow : Window
         _hexSectionHost.IsVisible = show;
         _toggleHexBtn.Content = show ? "收起十六进制对比视图" : "展开十六进制对比视图 (Hex Diff)";
         if (show)
+            RefreshHexRows();
+    }
+
+    private void RefreshHexRows()
+    {
+        if (_onlyDiffRowsCheck.IsChecked == true && _maxLength <= FullDiffScanMaxBytes)
+            LoadDiffOnlyRows();
+        else
             LoadHexPageAt(_currentPageBaseOffset);
     }
 
@@ -495,8 +818,78 @@ public sealed class BinaryHexDiffWindow : Window
             return;
         }
 
+        _onlyDiffRowsCheck.IsChecked = false;
         long aligned = (Math.Max(0, target) / BytesPerRow) * BytesPerRow;
         LoadHexPageAt(aligned);
+    }
+
+    private void LoadDiffOnlyRows()
+    {
+        int totalLen = (int)Math.Min(_maxLength, FullDiffScanMaxBytes);
+        var leftBuf = ReadFileSlice(_leftFilePath, 0, totalLen, out int leftRead);
+        var rightBuf = ReadFileSlice(_rightFilePath, 0, totalLen, out int rightRead);
+        int maxRead = Math.Max(leftRead, rightRead);
+        int totalRowCount = (maxRead + BytesPerRow - 1) / BytesPerRow;
+
+        var diffFlags = new bool[totalRowCount];
+        for (int r = 0; r < totalRowCount; r++)
+        {
+            int pos = r * BytesPerRow;
+            int lCount = Math.Clamp(leftRead - pos, 0, BytesPerRow);
+            int rCount = Math.Clamp(rightRead - pos, 0, BytesPerRow);
+            diffFlags[r] = RowHasDiff(leftBuf, pos, lCount, rightBuf, pos, rCount);
+        }
+
+        var rows = new List<HexCompareRow>();
+        int lastShownRow = -1;
+        int diffRowCount = 0;
+        const int maxRenderedRows = 1500;
+
+        for (int r = 0; r < totalRowCount && rows.Count < maxRenderedRows; r++)
+        {
+            bool show = diffFlags[r] ||
+                        (r > 0 && diffFlags[r - 1]) ||
+                        (r + 1 < totalRowCount && diffFlags[r + 1]);
+            if (!show) continue;
+
+            if (lastShownRow >= 0 && r > lastShownRow + 1)
+            {
+                int skipped = r - lastShownRow - 1;
+                rows.Add(new HexCompareRow(
+                    r * BytesPerRow,
+                    string.Empty,
+                    Array.Empty<byte>(), 0,
+                    Array.Empty<byte>(), 0,
+                    HasDiff: false,
+                    IsGapSeparator: true,
+                    GapLabel: $"··· 跳过 {skipped} 行相同字节 ({skipped * BytesPerRow:N0} B) ···"));
+            }
+
+            int pos = r * BytesPerRow;
+            int lCount = Math.Clamp(leftRead - pos, 0, BytesPerRow);
+            int rCount = Math.Clamp(rightRead - pos, 0, BytesPerRow);
+            if (diffFlags[r]) diffRowCount++;
+
+            rows.Add(BuildHexCompareRow(pos, leftBuf, pos, lCount, rightBuf, pos, rCount, diffFlags[r]));
+            lastShownRow = r;
+        }
+
+        if (rows.Count == 0)
+        {
+            rows.Add(new HexCompareRow(0, string.Empty, Array.Empty<byte>(), 0, Array.Empty<byte>(), 0, false, true, "✓ 未发现字节差异"));
+        }
+
+        _hexListBox.ItemsSource = rows;
+        var firstSelectable = rows.FindIndex(x => !x.IsGapSeparator && x.HasDiff);
+        if (firstSelectable < 0) firstSelectable = rows.FindIndex(x => !x.IsGapSeparator);
+        if (firstSelectable >= 0)
+        {
+            _hexListBox.SelectedIndex = firstSelectable;
+            _selectedByteOffset = rows[firstSelectable].Offset + rows[firstSelectable].FirstDiffByteInRow();
+            RefreshDataInspector(_selectedByteOffset);
+        }
+
+        _pageRangeInfoTb.Text = $"仅差异视图: 共 {diffRowCount:N0} 处差异行 (显示 {rows.Count} 行 / 总长 0x{_maxLength:X8})";
     }
 
     public void LoadHexPageAt(long offset)
@@ -510,6 +903,7 @@ public sealed class BinaryHexDiffWindow : Window
 
         int totalRows = Math.Max(1, (Math.Max(leftRead, rightRead) + BytesPerRow - 1) / BytesPerRow);
         var rows = new List<HexCompareRow>(totalRows);
+        bool filterPageOnlyDiff = _onlyDiffRowsCheck.IsChecked == true;
 
         for (int r = 0; r < totalRows; r++)
         {
@@ -518,35 +912,23 @@ public sealed class BinaryHexDiffWindow : Window
             int rCount = Math.Clamp(rightRead - rowPos, 0, BytesPerRow);
             if (r > 0 && lCount == 0 && rCount == 0) break;
 
-            bool diff = lCount != rCount;
-            if (!diff)
-            {
-                for (int b = 0; b < lCount; b++)
-                {
-                    if (leftBuf[rowPos + b] != rightBuf[rowPos + b])
-                    {
-                        diff = true;
-                        break;
-                    }
-                }
-            }
+            bool diff = RowHasDiff(leftBuf, rowPos, lCount, rightBuf, rowPos, rCount);
+            if (filterPageOnlyDiff && !diff) continue;
 
             long rowAddr = _currentPageBaseOffset + rowPos;
-            rows.Add(new HexCompareRow(
-                rowAddr,
-                rowAddr.ToString("X8", CultureInfo.InvariantCulture),
-                FormatHexRow(leftBuf, rowPos, lCount),
-                FormatAsciiRow(leftBuf, rowPos, lCount),
-                FormatHexRow(rightBuf, rowPos, rCount),
-                FormatAsciiRow(rightBuf, rowPos, rCount),
-                diff));
+            rows.Add(BuildHexCompareRow(rowAddr, leftBuf, rowPos, lCount, rightBuf, rowPos, rCount, diff));
+        }
+
+        if (rows.Count == 0 && filterPageOnlyDiff)
+        {
+            rows.Add(new HexCompareRow(_currentPageBaseOffset, string.Empty, Array.Empty<byte>(), 0, Array.Empty<byte>(), 0, false, true, "当前 1KB 切片无字节差异（可按 F7 跳至下一处差异）"));
         }
 
         _hexListBox.ItemsSource = rows;
-        if (rows.Count > 0)
+        if (rows.Count > 0 && !rows[0].IsGapSeparator)
         {
             _hexListBox.SelectedIndex = 0;
-            _selectedByteOffset = rows[0].Offset;
+            _selectedByteOffset = rows[0].Offset + (rows[0].HasDiff ? rows[0].FirstDiffByteInRow() : 0);
             RefreshDataInspector(_selectedByteOffset);
         }
 
@@ -554,18 +936,239 @@ public sealed class BinaryHexDiffWindow : Window
         _pageRangeInfoTb.Text = $"当前切片: 0x{_currentPageBaseOffset:X8} .. 0x{endAddr:X8} / 总长 0x{_maxLength:X8}";
     }
 
+    private static bool RowHasDiff(byte[] leftBuf, int lPos, int lCount, byte[] rightBuf, int rPos, int rCount)
+    {
+        if (lCount != rCount) return true;
+        for (int b = 0; b < lCount; b++)
+        {
+            if (leftBuf[lPos + b] != rightBuf[rPos + b])
+                return true;
+        }
+        return false;
+    }
+
+    private static HexCompareRow BuildHexCompareRow(long rowAddr, byte[] leftBuf, int lPos, int lCount, byte[] rightBuf, int rPos, int rCount, bool diff)
+    {
+        var lArr = new byte[lCount];
+        if (lCount > 0) Buffer.BlockCopy(leftBuf, lPos, lArr, 0, lCount);
+        var rArr = new byte[rCount];
+        if (rCount > 0) Buffer.BlockCopy(rightBuf, rPos, rArr, 0, rCount);
+
+        return new HexCompareRow(
+            rowAddr,
+            rowAddr.ToString("X8", CultureInfo.InvariantCulture),
+            lArr,
+            lCount,
+            rArr,
+            rCount,
+            diff);
+    }
+
+    private async Task LoadStringsDiffAsync()
+    {
+        _stringsLoaded = true;
+        _stringsSummaryTb.Text = "正在提取左右文件的可读 UTF-8/ASCII 字符串并对比…";
+        try
+        {
+            var token = _cts.Token;
+            var (leftCount, rightCount, rows, changedCount) = await Task.Run(() =>
+            {
+                var leftStrings = ExtractPrintableStrings(_leftFilePath, token);
+                var rightStrings = ExtractPrintableStrings(_rightFilePath, token);
+                var leftText = string.Join("\n", leftStrings);
+                var rightText = string.Join("\n", rightStrings);
+                var diffLines = DiffMergeEngine.ComputeSideBySideDiff(leftText, rightText);
+
+                var built = new List<StringDiffRow>(diffLines.Count);
+                int changes = 0;
+                foreach (var dl in diffLines)
+                {
+                    if (dl.Kind == DiffLineKind.Unchanged)
+                    {
+                        built.Add(new StringDiffRow(" ", dl.RightText, false, false));
+                    }
+                    else if (dl.Kind == DiffLineKind.Removed)
+                    {
+                        built.Add(new StringDiffRow("-", dl.LeftText, false, true));
+                        changes++;
+                    }
+                    else if (dl.Kind == DiffLineKind.Added)
+                    {
+                        built.Add(new StringDiffRow("+", dl.RightText, true, false));
+                        changes++;
+                    }
+                    else
+                    {
+                        if (!string.IsNullOrEmpty(dl.LeftText))
+                        {
+                            built.Add(new StringDiffRow("-", dl.LeftText, false, true));
+                            changes++;
+                        }
+                        if (!string.IsNullOrEmpty(dl.RightText))
+                        {
+                            built.Add(new StringDiffRow("+", dl.RightText, true, false));
+                            changes++;
+                        }
+                    }
+                }
+                return (leftStrings.Count, rightStrings.Count, built, changes);
+            }, token);
+
+            _allStringRows = rows;
+            _stringsSummaryTb.Text = $"已提取可读字符串：左 {leftCount:N0} 条 / 右 {rightCount:N0} 条，共 {changedCount:N0} 处字符串变更";
+            ApplyStringsFilter();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _stringsSummaryTb.Text = $"提取可读字符串失败: {ex.Message}";
+        }
+    }
+
+    private void ApplyStringsFilter()
+    {
+        bool onlyChanged = _onlyChangedStringsCheck.IsChecked == true;
+        var filtered = onlyChanged
+            ? _allStringRows.Where(r => r.IsAdded || r.IsRemoved).ToList()
+            : _allStringRows;
+        _stringsListBox.ItemsSource = filtered;
+    }
+
+    private static List<string> ExtractPrintableStrings(string? filePath, CancellationToken ct)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
+            return result;
+
+        const int maxBytes = 4 * 1024 * 1024;
+        const int maxStrings = 3000;
+        var bytes = ReadFileSlice(filePath, 0, maxBytes, out int len);
+
+        var sb = new StringBuilder();
+        int i = 0;
+        while (i < len && result.Count < maxStrings)
+        {
+            ct.ThrowIfCancellationRequested();
+            byte b = bytes[i];
+            if (b is >= 0x20 and <= 0x7E)
+            {
+                sb.Append((char)b);
+                i++;
+            }
+            else if (b >= 0xC2 && b <= 0xF4 && TryDecodeUtf8Char(bytes, i, len, out char ch, out int charBytes))
+            {
+                sb.Append(ch);
+                i += charBytes;
+            }
+            else
+            {
+                if (sb.Length >= 4)
+                    result.Add(sb.ToString());
+                sb.Clear();
+                i++;
+            }
+        }
+        if (sb.Length >= 4 && result.Count < maxStrings)
+            result.Add(sb.ToString());
+
+        return result;
+    }
+
+    private static bool TryDecodeUtf8Char(byte[] buf, int offset, int len, out char ch, out int byteLen)
+    {
+        ch = '\0';
+        byteLen = 1;
+        byte b0 = buf[offset];
+        int needed = b0 < 0xE0 ? 2 : (b0 < 0xF0 ? 3 : 4);
+        if (offset + needed > len) return false;
+        for (int k = 1; k < needed; k++)
+        {
+            if ((buf[offset + k] & 0xC0) != 0x80) return false;
+        }
+        if (needed == 4) return false; // skip non-BMP surrogate pairs in simple extractor
+        try
+        {
+            var s = Encoding.UTF8.GetString(buf, offset, needed);
+            if (s.Length == 1 && !char.IsControl(s[0]) && s[0] != '\uFFFD')
+            {
+                ch = s[0];
+                byteLen = needed;
+                return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static BinaryDiffStats ComputeDiffStats(string? leftPath, string? rightPath, long maxLen, CancellationToken ct)
+    {
+        long scanLimit = Math.Min(maxLen, FullDiffScanMaxBytes);
+        bool truncated = maxLen > FullDiffScanMaxBytes;
+        const int chunkSize = 65536;
+
+        using var fsL = !string.IsNullOrEmpty(leftPath) && File.Exists(leftPath)
+            ? new FileStream(leftPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)
+            : null;
+        using var fsR = !string.IsNullOrEmpty(rightPath) && File.Exists(rightPath)
+            ? new FileStream(rightPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)
+            : null;
+
+        var bufL = new byte[chunkSize];
+        var bufR = new byte[chunkSize];
+        long pos = 0;
+        long diffBytes = 0;
+        int diffHunks = 0;
+        long? firstDiff = null;
+        bool inHunk = false;
+
+        while (pos < scanLimit)
+        {
+            ct.ThrowIfCancellationRequested();
+            int want = (int)Math.Min(chunkSize, scanLimit - pos);
+            int nL = SeekAndRead(fsL, pos, bufL, want);
+            int nR = SeekAndRead(fsR, pos, bufR, want);
+            int maxN = Math.Max(nL, nR);
+            if (maxN <= 0) break;
+
+            for (int i = 0; i < maxN; i++)
+            {
+                bool isDiff = i >= nL || i >= nR || bufL[i] != bufR[i];
+                if (isDiff)
+                {
+                    diffBytes++;
+                    firstDiff ??= pos + i;
+                    if (!inHunk)
+                    {
+                        diffHunks++;
+                        inHunk = true;
+                    }
+                }
+                else
+                {
+                    inHunk = false;
+                }
+            }
+            pos += maxN;
+        }
+
+        return new BinaryDiffStats(diffBytes, diffHunks, firstDiff, truncated);
+    }
+
     private async Task ScanAndJumpToDiffOffsetAsync(bool forward)
     {
         if (_maxLength == 0) return;
 
         long startOffset = forward
-            ? _selectedByteOffset + BytesPerRow
-            : Math.Max(0, _selectedByteOffset - BytesPerRow);
+            ? ((_selectedByteOffset / BytesPerRow) + 1) * BytesPerRow
+            : Math.Max(0, ((_selectedByteOffset / BytesPerRow) * BytesPerRow) - 1);
 
         var token = _cts.Token;
         long? found = await Task.Run(() => FindNextDiffOffset(_leftFilePath, _rightFilePath, _maxLength, startOffset, forward, token), token);
         if (found.HasValue)
         {
+            _onlyDiffRowsCheck.IsChecked = false;
             long rowAligned = (found.Value / BytesPerRow) * BytesPerRow;
             LoadHexPageAt(rowAligned);
         }
@@ -672,9 +1275,10 @@ public sealed class BinaryHexDiffWindow : Window
         }
 
         File.Copy(_leftFilePath, _pathOrUrl, overwrite: true);
+        _stringsLoaded = false;
         await LoadMetadataAndStartStreamingHashesAsync();
         if (_hexSectionHost.IsVisible)
-            LoadHexPageAt(_currentPageBaseOffset);
+            RefreshHexRows();
         await UiKit.ShowInfoAsync(this, "已恢复为左侧版本", "已使用左侧基准版本覆盖本地二进制工作副本！");
     }
 

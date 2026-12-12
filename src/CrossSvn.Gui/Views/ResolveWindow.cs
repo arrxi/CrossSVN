@@ -50,27 +50,30 @@ public sealed class ResolveWindow : Window
                     _ => "📄 文本代码冲突"
                 };
 
-                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("155,*,160"), Margin = new Thickness(4, 2) };
-                grid.Children.Add(new TextBlock
-                {
-                    Text = badge,
-                    Foreground = UiKit.ThemeBrush("DangerTextBrush", "#DC2626"),
-                    FontWeight = FontWeight.SemiBold
-                });
-                var pathTxt = new TextBlock
-                {
-                    Text = Path.GetRelativePath(_targetPath, item.FullPath),
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                };
-                Grid.SetColumn(pathTxt, 1);
-                grid.Children.Add(pathTxt);
+                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("170,*,165"), Margin = new Thickness(4, 1) };
+                var badgeControl = UiKit.CreateStatusBadge(badge, "DangerTextBrush", "StatusDangerBgBrush", "StatusDangerBorderBrush");
+                grid.Children.Add(badgeControl);
+
+                var relPath = Path.GetRelativePath(_targetPath, item.FullPath);
+                var pathPanel = UiKit.CreateIconPathPanel(
+                    relPath,
+                    "DangerTextBrush",
+                    item.FullPath,
+                    Directory.Exists(item.FullPath),
+                    fontSize: 12.5,
+                    semiBold: true);
+                pathPanel.Margin = new Thickness(0, 0, 8, 0);
+                ToolTip.SetTip(pathPanel, item.FullPath);
+                Grid.SetColumn(pathPanel, 1);
+                grid.Children.Add(pathPanel);
 
                 var authorTxt = new TextBlock
                 {
                     Text = !string.IsNullOrEmpty(item.RemoteAuthor) ? $"远端: {item.RemoteAuthor} (r{item.RemoteRevision})" : "-",
-                    Opacity = 0.8,
+                    VerticalAlignment = VerticalAlignment.Center,
                     FontSize = 12
                 };
+                authorTxt[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("MutedTextBrush");
                 Grid.SetColumn(authorTxt, 2);
                 grid.Children.Add(authorTxt);
 

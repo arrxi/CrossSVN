@@ -138,24 +138,26 @@ public sealed class ShelfPatchWindow : Window
             ItemTemplate = new FuncDataTemplate<CheckableEntry>((row, _) =>
             {
                 if (row is null) return new Panel();
-                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("36,*,110"), Margin = new Thickness(4, 2) };
+                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("34,*,115"), Margin = new Thickness(2, 0) };
                 var cb = UiKit.CreateBatchCheckBox(changesList!, row);
                 cb.HorizontalAlignment = HorizontalAlignment.Center;
                 grid.Children.Add(cb);
 
-                var pathTxt = new TextBlock { Text = row.Entry.RelativePath, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-                Grid.SetColumn(pathTxt, 1);
-                grid.Children.Add(pathTxt);
+                var pathPanel = UiKit.CreateIconPathPanel(
+                    row.Entry.RelativePath,
+                    UiKit.StatusBrushKey(row.Entry.ItemStatus),
+                    row.Entry.FullPath,
+                    row.Entry.IsMacOsPackage || Directory.Exists(row.Entry.FullPath),
+                    fontSize: 12.5,
+                    semiBold: row.Entry.ItemStatus == SvnItemStatus.Conflicted);
+                pathPanel.Margin = new Thickness(0, 0, 8, 0);
+                ToolTip.SetTip(pathPanel, row.Entry.FullPath);
+                Grid.SetColumn(pathPanel, 1);
+                grid.Children.Add(pathPanel);
 
-                var stTxt = new TextBlock
-                {
-                    Text = row.Entry.ItemStatus.ToString(),
-                    FontWeight = FontWeight.SemiBold,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                UiKit.ApplyStatusForeground(stTxt, row.Entry.ItemStatus);
-                Grid.SetColumn(stTxt, 2);
-                grid.Children.Add(stTxt);
+                var stBadge = UiKit.CreateStatusBadge(row.Entry.ItemStatus);
+                Grid.SetColumn(stBadge, 2);
+                grid.Children.Add(stBadge);
 
                 var menu = new ContextMenu();
                 menu.Opening += (_, _) =>
@@ -460,7 +462,10 @@ public sealed class ShelfPatchWindow : Window
         {
             var entries = await AppRuntime.Instance.Svn.GetStatusAsync(_workingCopyPath, includeUnversioned: true, includeIgnored: false);
             _localChanges.Clear();
-            foreach (var e in entries.Where(e => !e.IsSystemJunk && (e.ItemStatus != SvnItemStatus.Normal || e.PropsStatus != SvnItemStatus.None)))
+            foreach (var e in entries
+                .Where(e => !e.IsSystemJunk && (e.ItemStatus != SvnItemStatus.Normal || e.PropsStatus != SvnItemStatus.None))
+                .OrderBy(e => UiKit.StatusSortRank(e.ItemStatus))
+                .ThenBy(e => e.RelativePath, StringComparer.OrdinalIgnoreCase))
             {
                 bool shouldCheck = _preselectedFullPaths is not null
                     ? _preselectedFullPaths.Contains(Path.GetFullPath(e.FullPath))

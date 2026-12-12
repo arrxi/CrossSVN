@@ -32,6 +32,8 @@ public sealed class LogWindow : Window
     private string _repoKey = string.Empty;
     private string _repoRootUrl = string.Empty;
     private string _targetRepoRelPath = string.Empty;
+    private long? _localWcRevision;
+    private long? _localLastChangedRev;
     private readonly Dictionary<long, string> _targetPathByRevision = [];
     private List<ChangedPathRow> _allCurrentRevisionPaths = [];
 
@@ -113,23 +115,62 @@ public sealed class LogWindow : Window
             {
                 if (entry is null) return new Panel();
                 var singleLineMsg = entry.Message.Replace("\r", "").Replace("\n", " ");
+                bool isLocalRev = IsLocalCurrentRevision(entry.Revision);
+                var rowWeight = isLocalRev ? FontWeight.Bold : FontWeight.Normal;
+
                 var grid = new Grid
                 {
-                    ColumnDefinitions = new ColumnDefinitions("85,130,165,*"),
-                    Margin = new Thickness(4, 2)
+                    ColumnDefinitions = new ColumnDefinitions("96,130,155,*"),
+                    Margin = new Thickness(4, 0)
                 };
-                grid.Children.Add(new TextBlock { Text = $"r{entry.Revision}", FontWeight = FontWeight.Bold, Foreground = UiKit.ThemeBrush("AccentRevBrush", "#1D4ED8") });
-                var authorTxt = new TextBlock { Text = entry.Author, TextTrimming = TextTrimming.CharacterEllipsis };
+
+                var revTxt = new TextBlock
+                {
+                    Text = isLocalRev ? $"● r{entry.Revision}" : $"r{entry.Revision}",
+                    FontWeight = rowWeight,
+                    FontSize = 12,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                revTxt[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("PrimaryTextBrush");
+                grid.Children.Add(revTxt);
+
+                var authorTxt = new TextBlock
+                {
+                    Text = entry.Author,
+                    FontWeight = rowWeight,
+                    FontSize = 12,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                authorTxt[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("PrimaryTextBrush");
                 Grid.SetColumn(authorTxt, 1);
                 grid.Children.Add(authorTxt);
 
-                var dateTxt = new TextBlock { Text = entry.Date.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), Opacity = 0.8 };
+                var dateTxt = new TextBlock
+                {
+                    Text = entry.Date.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
+                    FontWeight = rowWeight,
+                    FontSize = 12,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                dateTxt[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("PrimaryTextBrush");
                 Grid.SetColumn(dateTxt, 2);
                 grid.Children.Add(dateTxt);
 
-                var msgTxt = new TextBlock { Text = singleLineMsg, TextTrimming = TextTrimming.CharacterEllipsis };
+                var msgTxt = new TextBlock
+                {
+                    Text = singleLineMsg,
+                    FontWeight = rowWeight,
+                    FontSize = 12,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                msgTxt[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("PrimaryTextBrush");
                 Grid.SetColumn(msgTxt, 3);
                 grid.Children.Add(msgTxt);
+
+                if (isLocalRev)
+                    ToolTip.SetTip(grid, $"当前本地工作副本所在版本 (r{entry.Revision})");
 
                 var menu = new ContextMenu();
                 var revertRevItem = new MenuItem { Header = $"回滚 r{entry.Revision} 的改动 (Revert changes from this revision)" };
@@ -346,71 +387,17 @@ public sealed class LogWindow : Window
             CanUserSortColumns = true,
             SelectionMode = DataGridSelectionMode.Single,
             HeadersVisibility = DataGridHeadersVisibility.Column,
-            GridLinesVisibility = DataGridGridLinesVisibility.Vertical,
+            GridLinesVisibility = DataGridGridLinesVisibility.All,
             BorderThickness = new Thickness(0),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
 
-        grid.Columns.Add(MakePathColumn(
-            header: "动作",
-            width: 72,
-            minWidth: 52,
-            comparer: new PathRowComparer((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Item.Action, b.Item.Action)),
-            cellBuilder: row =>
-            {
-                IBrush fg = !row.IsRelated
-                    ? UiKit.ThemeBrush("MutedTextBrush", "#64748B")
-                    : row.Item.Action switch
-                    {
-                        "A" => UiKit.ThemeBrush("SuccessTextBrush", "#15803D"),
-                        "D" => UiKit.ThemeBrush("DangerTextBrush", "#DC2626"),
-                        "R" => UiKit.ThemeBrush("WarnTextBrush", "#B45309"),
-                        _ => UiKit.ThemeBrush("AccentRevBrush", "#1D4ED8")
-                    };
-
-                var tb = new TextBlock
-                {
-                    Text = row.Item.Action,
-                    Foreground = fg,
-                    FontWeight = row.IsRelated ? FontWeight.Bold : FontWeight.Normal,
-                    Opacity = row.IsRelated ? 1.0 : 0.6,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(8, 0),
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                };
-                return AttachChangedPathContextMenu(tb, grid, row);
-            }));
-
-        grid.Columns.Add(MakePathColumn(
-            header: "相关性",
-            width: 88,
-            minWidth: 62,
-            comparer: new PathRowComparer((a, b) => b.IsRelated.CompareTo(a.IsRelated)),
-            cellBuilder: row =>
-            {
-                var tb = new TextBlock
-                {
-                    Text = row.IsRelated ? "● 相关" : "○ 不相关",
-                    Foreground = row.IsRelated
-                        ? UiKit.ThemeBrush("SuccessTextBrush", "#15803D")
-                        : UiKit.ThemeBrush("MutedTextBrush", "#64748B"),
-                    FontWeight = row.IsRelated ? FontWeight.SemiBold : FontWeight.Normal,
-                    Opacity = row.IsRelated ? 1.0 : 0.6,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(6, 0),
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                };
-                ToolTip.SetTip(tb, row.IsRelated
-                    ? "受影响路径：与当前查看的文件(夹)直接相关"
-                    : "同版本其他路径：同一提交中修改但不在当前查看路径范围内");
-                return AttachChangedPathContextMenu(tb, grid, row);
-            }));
-
-        grid.Columns.Add(MakePathColumn(
+        // Match CommitWindow's clean 2-column layout: 路径 (*) + 状态 (120)
+        var pathCol = MakePathColumn(
             header: "路径",
             width: 560,
-            minWidth: 140,
+            minWidth: 200,
             comparer: new PathRowComparer((a, b) =>
             {
                 var relCmp = b.IsRelated.CompareTo(a.IsRelated);
@@ -418,44 +405,43 @@ public sealed class LogWindow : Window
             }),
             cellBuilder: row =>
             {
-                var tb = new TextBlock
-                {
-                    Text = row.Item.Path,
-                    Foreground = row.IsRelated
-                        ? UiKit.ThemeBrush("PrimaryTextBrush", "#111111")
-                        : UiKit.ThemeBrush("MutedTextBrush", "#64748B"),
-                    FontWeight = row.IsRelated ? FontWeight.Medium : FontWeight.Normal,
-                    Opacity = row.IsRelated ? 1.0 : 0.6,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(8, 0),
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                };
-                ToolTip.SetTip(tb, row.Item.Path);
-                return AttachChangedPathContextMenu(tb, grid, row);
-            }));
+                var (fgKey, _, _) = UiKit.ActionBadgePalette(row.Item.Action, isRelated: row.IsRelated);
+                bool isDir = string.Equals(row.Item.Kind, "dir", StringComparison.OrdinalIgnoreCase);
+                var panel = UiKit.CreateIconPathPanel(
+                    row.Item.Path,
+                    fgKey,
+                    row.Item.Path,
+                    isDir,
+                    fontSize: 12.5,
+                    opacity: row.IsRelated ? 1.0 : 0.82);
+                panel.Margin = new Thickness(6, 0);
+                var tip = row.Item.CopyFromPath is not null
+                    ? $"{row.Item.Path}\n复制自: {row.Item.CopyFromPath}@r{row.Item.CopyFromRevision}"
+                    : row.Item.Path;
+                ToolTip.SetTip(panel, tip);
+                return AttachChangedPathContextMenu(panel, grid, row);
+            });
+        pathCol.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
+        grid.Columns.Add(pathCol);
 
         grid.Columns.Add(MakePathColumn(
-            header: "复制来源 / 类型",
-            width: 240,
+            header: "状态",
+            width: 120,
             minWidth: 80,
-            comparer: new PathRowComparer((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Item.CopyFromPath ?? a.Item.Kind, b.Item.CopyFromPath ?? b.Item.Kind)),
+            comparer: new PathRowComparer((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Item.Action, b.Item.Action)),
             cellBuilder: row =>
             {
-                var copyInfo = row.Item.CopyFromPath is not null
-                    ? $"自 {row.Item.CopyFromPath}@r{row.Item.CopyFromRevision}"
-                    : row.Item.Kind;
-                var tb = new TextBlock
+                var statusLabel = row.Item.Action switch
                 {
-                    Text = copyInfo,
-                    Foreground = UiKit.ThemeBrush("MutedTextBrush", "#64748B"),
-                    Opacity = row.IsRelated ? 0.9 : 0.55,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(8, 0),
-                    TextTrimming = TextTrimming.CharacterEllipsis
+                    "A" => "Added",
+                    "D" => "Deleted",
+                    "R" => "Replaced",
+                    _ => "Modified"
                 };
-                if (row.Item.CopyFromPath is not null)
-                    ToolTip.SetTip(tb, copyInfo);
-                return AttachChangedPathContextMenu(tb, grid, row);
+                var badge = UiKit.CreateActionBadge(row.Item.Action, statusLabel, isRelated: row.IsRelated);
+                badge.Margin = new Thickness(6, 0);
+                badge.Opacity = row.IsRelated ? 1.0 : 0.8;
+                return AttachChangedPathContextMenu(badge, grid, row);
             }));
 
         grid.DoubleTapped += async (_, ev) =>
@@ -473,14 +459,14 @@ public sealed class LogWindow : Window
         return grid;
     }
 
-    private Control AttachChangedPathContextMenu(TextBlock cellText, DataGrid grid, ChangedPathRow row)
+    private Control AttachChangedPathContextMenu(Control cellContent, DataGrid grid, ChangedPathRow row)
     {
         var host = new Border
         {
             Background = Brushes.Transparent,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
-            Child = cellText
+            Child = cellContent
         };
 
         var menu = new ContextMenu();
@@ -563,12 +549,26 @@ public sealed class LogWindow : Window
         }
     }
 
+    private bool IsLocalCurrentRevision(long rev)
+    {
+        if (_localWcRevision.HasValue && _revisions.Any(r => r.Revision == _localWcRevision.Value))
+            return rev == _localWcRevision.Value;
+        if (_localLastChangedRev.HasValue)
+            return rev == _localLastChangedRev.Value;
+        return false;
+    }
+
     private async Task InitializeAndLoadAsync()
     {
         var info = await AppRuntime.Instance.Svn.GetInfoAsync(_targetPathOrUrl);
         _repoRootUrl = info?.RepositoryRoot ?? _targetPathOrUrl;
         _repoKey = !string.IsNullOrEmpty(info?.Url) ? info.Url : _targetPathOrUrl;
         _targetRepoRelPath = ResolveTargetRepoRelativePath(info);
+        if (info is not null && (File.Exists(_targetPathOrUrl) || Directory.Exists(_targetPathOrUrl)))
+        {
+            _localWcRevision = info.Revision > 0 ? info.Revision : null;
+            _localLastChangedRev = info.LastChangedRev is > 0 ? info.LastChangedRev : null;
+        }
 
         QueryLocalSqliteCache();
         await RefreshLatestLogsAsync();

@@ -8,14 +8,16 @@
       <Thickness x:Key="CheckBoxPadding">5,0,0,0</Thickness>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
-          <!-- Classic TortoiseSVN / Win32 Compact Desktop Palette -->
-          <SolidColorBrush x:Key="DialogBgBrush" Color="#F0F0F0" />
+          <!-- Classic TortoiseSVN / Win32 Compact Desktop Palette (High-Contrast Refined) -->
+          <SolidColorBrush x:Key="DialogBgBrush" Color="#EFEFEF" />
           <SolidColorBrush x:Key="InputBgBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="CardBgBrush" Color="#F5F5F5" />
-          <SolidColorBrush x:Key="CardBorderBrush" Color="#B8B8B8" />
-          <SolidColorBrush x:Key="GroupBoxBorderBrush" Color="#D0D0D0" />
-          <SolidColorBrush x:Key="ListHeaderBgBrush" Color="#F5F5F5" />
-          <SolidColorBrush x:Key="ListHeaderBorderBrush" Color="#DCDCDC" />
+          <SolidColorBrush x:Key="CardBgBrush" Color="#F5F7FA" />
+          <SolidColorBrush x:Key="CardBorderBrush" Color="#B8C0CC" />
+          <SolidColorBrush x:Key="GroupBoxBorderBrush" Color="#CBD2DC" />
+          <SolidColorBrush x:Key="ListHeaderBgBrush" Color="#EAECEF" />
+          <SolidColorBrush x:Key="ListHeaderBorderBrush" Color="#C8CDD5" />
+          <SolidColorBrush x:Key="ListAltRowBgBrush" Color="#F6F8FA" />
+          <SolidColorBrush x:Key="ListRowBorderBrush" Color="#E5E7EB" />
 
           <SolidColorBrush x:Key="WinBtnBgBrush" Color="#E1E1E1" />
           <SolidColorBrush x:Key="WinBtnBorderBrush" Color="#ADADAD" />
@@ -24,8 +26,9 @@
           <SolidColorBrush x:Key="WinBtnPressedBgBrush" Color="#CCE4F7" />
           <SolidColorBrush x:Key="WinPrimaryBorderBrush" Color="#0078D7" />
 
-          <SolidColorBrush x:Key="ListSelectionBgBrush" Color="#CCE8FF" />
-          <SolidColorBrush x:Key="ListHoverBgBrush" Color="#E5F3FF" />
+          <SolidColorBrush x:Key="ListSelectionBgBrush" Color="#D6EAFF" />
+          <SolidColorBrush x:Key="ListSelectionBorderBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="ListHoverBgBrush" Color="#EDF5FF" />
 
           <SolidColorBrush x:Key="InfoBannerBgBrush" Color="#EFF6FF" />
           <SolidColorBrush x:Key="InfoBannerBorderBrush" Color="#93C5FD" />
@@ -39,12 +42,24 @@
           <SolidColorBrush x:Key="SuccessBannerBorderBrush" Color="#34D399" />
           <SolidColorBrush x:Key="SuccessBannerFgBrush" Color="#065F46" />
 
-          <SolidColorBrush x:Key="PrimaryTextBrush" Color="#111111" />
-          <SolidColorBrush x:Key="AccentRevBrush" Color="#0044AA" />
+          <SolidColorBrush x:Key="PrimaryTextBrush" Color="#111827" />
+          <SolidColorBrush x:Key="AccentRevBrush" Color="#1D4ED8" />
           <SolidColorBrush x:Key="SuccessTextBrush" Color="#15803D" />
           <SolidColorBrush x:Key="WarnTextBrush" Color="#B45309" />
-          <SolidColorBrush x:Key="DangerTextBrush" Color="#CC0000" />
-          <SolidColorBrush x:Key="MutedTextBrush" Color="#555555" />
+          <SolidColorBrush x:Key="DangerTextBrush" Color="#B91C1C" />
+          <SolidColorBrush x:Key="MutedTextBrush" Color="#4B5563" />
+          <SolidColorBrush x:Key="UnversionedTextBrush" Color="#64748B" />
+
+          <SolidColorBrush x:Key="StatusAccentBgBrush" Color="#DBEAFE" />
+          <SolidColorBrush x:Key="StatusAccentBorderBrush" Color="#93C5FD" />
+          <SolidColorBrush x:Key="StatusSuccessBgBrush" Color="#DCFCE7" />
+          <SolidColorBrush x:Key="StatusSuccessBorderBrush" Color="#86EFAC" />
+          <SolidColorBrush x:Key="StatusWarnBgBrush" Color="#FEF3C7" />
+          <SolidColorBrush x:Key="StatusWarnBorderBrush" Color="#FCD34D" />
+          <SolidColorBrush x:Key="StatusDangerBgBrush" Color="#FEE2E2" />
+          <SolidColorBrush x:Key="StatusDangerBorderBrush" Color="#FCA5A5" />
+          <SolidColorBrush x:Key="StatusMutedBgBrush" Color="#F1F5F9" />
+          <SolidColorBrush x:Key="StatusMutedBorderBrush" Color="#CBD5E1" />
 
           <SolidColorBrush x:Key="DiffRemovedBgBrush" Color="#FEE2E2" />
           <SolidColorBrush x:Key="DiffRemovedSpanBrush" Color="#FCA5A5" />
@@ -55,23 +70,26 @@
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="DialogBgBrush" Color="#1E1E1E" />
-          <SolidColorBrush x:Key="InputBgBrush" Color="#252526" />
-          <SolidColorBrush x:Key="CardBgBrush" Color="#252526" />
-          <SolidColorBrush x:Key="CardBorderBrush" Color="#3F3F46" />
-          <SolidColorBrush x:Key="GroupBoxBorderBrush" Color="#3F3F46" />
-          <SolidColorBrush x:Key="ListHeaderBgBrush" Color="#2D2D30" />
-          <SolidColorBrush x:Key="ListHeaderBorderBrush" Color="#3F3F46" />
+          <SolidColorBrush x:Key="DialogBgBrush" Color="#181A1F" />
+          <SolidColorBrush x:Key="InputBgBrush" Color="#1E2127" />
+          <SolidColorBrush x:Key="CardBgBrush" Color="#22262E" />
+          <SolidColorBrush x:Key="CardBorderBrush" Color="#3D4452" />
+          <SolidColorBrush x:Key="GroupBoxBorderBrush" Color="#3D4452" />
+          <SolidColorBrush x:Key="ListHeaderBgBrush" Color="#2A2F3A" />
+          <SolidColorBrush x:Key="ListHeaderBorderBrush" Color="#3D4452" />
+          <SolidColorBrush x:Key="ListAltRowBgBrush" Color="#242830" />
+          <SolidColorBrush x:Key="ListRowBorderBrush" Color="#2E3440" />
 
-          <SolidColorBrush x:Key="WinBtnBgBrush" Color="#333337" />
-          <SolidColorBrush x:Key="WinBtnBorderBrush" Color="#555558" />
-          <SolidColorBrush x:Key="WinBtnHoverBgBrush" Color="#3E3E42" />
-          <SolidColorBrush x:Key="WinBtnHoverBorderBrush" Color="#007ACC" />
-          <SolidColorBrush x:Key="WinBtnPressedBgBrush" Color="#005A9E" />
-          <SolidColorBrush x:Key="WinPrimaryBorderBrush" Color="#3794FF" />
+          <SolidColorBrush x:Key="WinBtnBgBrush" Color="#2F343E" />
+          <SolidColorBrush x:Key="WinBtnBorderBrush" Color="#4E5666" />
+          <SolidColorBrush x:Key="WinBtnHoverBgBrush" Color="#3A404D" />
+          <SolidColorBrush x:Key="WinBtnHoverBorderBrush" Color="#3B82F6" />
+          <SolidColorBrush x:Key="WinBtnPressedBgBrush" Color="#1D4ED8" />
+          <SolidColorBrush x:Key="WinPrimaryBorderBrush" Color="#60A5FA" />
 
-          <SolidColorBrush x:Key="ListSelectionBgBrush" Color="#264F78" />
-          <SolidColorBrush x:Key="ListHoverBgBrush" Color="#2A2D2E" />
+          <SolidColorBrush x:Key="ListSelectionBgBrush" Color="#1E3A5F" />
+          <SolidColorBrush x:Key="ListSelectionBorderBrush" Color="#60A5FA" />
+          <SolidColorBrush x:Key="ListHoverBgBrush" Color="#2B313C" />
 
           <SolidColorBrush x:Key="InfoBannerBgBrush" Color="#172554" />
           <SolidColorBrush x:Key="InfoBannerBorderBrush" Color="#3B82F6" />
@@ -85,12 +103,24 @@
           <SolidColorBrush x:Key="SuccessBannerBorderBrush" Color="#10B981" />
           <SolidColorBrush x:Key="SuccessBannerFgBrush" Color="#ECFDF5" />
 
-          <SolidColorBrush x:Key="PrimaryTextBrush" Color="#E6E6E6" />
-          <SolidColorBrush x:Key="AccentRevBrush" Color="#60A5FA" />
-          <SolidColorBrush x:Key="SuccessTextBrush" Color="#34D399" />
+          <SolidColorBrush x:Key="PrimaryTextBrush" Color="#F3F4F6" />
+          <SolidColorBrush x:Key="AccentRevBrush" Color="#7DD3FC" />
+          <SolidColorBrush x:Key="SuccessTextBrush" Color="#4ADE80" />
           <SolidColorBrush x:Key="WarnTextBrush" Color="#FBBF24" />
-          <SolidColorBrush x:Key="DangerTextBrush" Color="#F87171" />
-          <SolidColorBrush x:Key="MutedTextBrush" Color="#9CA3AF" />
+          <SolidColorBrush x:Key="DangerTextBrush" Color="#FCA5A5" />
+          <SolidColorBrush x:Key="MutedTextBrush" Color="#B0B8C4" />
+          <SolidColorBrush x:Key="UnversionedTextBrush" Color="#94A3B8" />
+
+          <SolidColorBrush x:Key="StatusAccentBgBrush" Color="#172554" />
+          <SolidColorBrush x:Key="StatusAccentBorderBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="StatusSuccessBgBrush" Color="#052E16" />
+          <SolidColorBrush x:Key="StatusSuccessBorderBrush" Color="#16A34A" />
+          <SolidColorBrush x:Key="StatusWarnBgBrush" Color="#451A03" />
+          <SolidColorBrush x:Key="StatusWarnBorderBrush" Color="#D97706" />
+          <SolidColorBrush x:Key="StatusDangerBgBrush" Color="#450A0A" />
+          <SolidColorBrush x:Key="StatusDangerBorderBrush" Color="#DC2626" />
+          <SolidColorBrush x:Key="StatusMutedBgBrush" Color="#2B303B" />
+          <SolidColorBrush x:Key="StatusMutedBorderBrush" Color="#475569" />
 
           <SolidColorBrush x:Key="DiffRemovedBgBrush" Color="#450A0A" />
           <SolidColorBrush x:Key="DiffRemovedSpanBrush" Color="#991B1B" />
@@ -220,7 +250,7 @@
       <Setter Property="Padding" Value="10,3" />
     </Style>
 
-    <!-- Compact high-density ListBox / TreeView / Menu / DataGrid -->
+    <!-- High-contrast readable ListBox / TreeView / Menu / DataGrid -->
     <Style Selector="ListBox">
       <Setter Property="Background" Value="{DynamicResource InputBgBrush}" />
       <Setter Property="BorderThickness" Value="0" />
@@ -230,13 +260,74 @@
       <Setter Property="MinHeight" Value="20" />
       <Setter Property="Padding" Value="4,1" />
       <Setter Property="FontSize" Value="12" />
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ListRowBorderBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ListBoxItem CheckBox">
+      <Setter Property="MinHeight" Value="14" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="MinWidth" Value="14" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,5,0" />
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent">
+            <Border x:Name="CheckBoxFrame"
+                    Width="14"
+                    Height="14"
+                    CornerRadius="2"
+                    BorderThickness="1"
+                    Background="{DynamicResource InputBgBrush}"
+                    BorderBrush="{DynamicResource WinBtnBorderBrush}"
+                    VerticalAlignment="Center">
+              <Path x:Name="CheckMark"
+                    Data="M2,6.5 L5.2,9.8 L11.5,3"
+                    Width="12"
+                    Height="12"
+                    Stroke="#FFFFFF"
+                    StrokeThickness="1.8"
+                    StrokeLineCap="Round"
+                    StrokeJoin="Round"
+                    IsVisible="False"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+            </Border>
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Margin="{TemplateBinding Padding}"
+                              VerticalAlignment="Center" />
+          </StackPanel>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="ListBoxItem CheckBox:pointerover /template/ Border#CheckBoxFrame">
+      <Setter Property="BorderBrush" Value="{DynamicResource WinPrimaryBorderBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem CheckBox:checked /template/ Border#CheckBoxFrame">
+      <Setter Property="Background" Value="{DynamicResource WinPrimaryBorderBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WinPrimaryBorderBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem CheckBox:checked /template/ Path#CheckMark">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="ListBoxItem CheckBox:disabled /template/ Border#CheckBoxFrame">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="ListBoxItem:nth-child(2n) /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ListAltRowBgBrush}" />
     </Style>
     <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource ListHoverBgBrush}" />
     </Style>
     <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ListSelectionBgBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource ListSelectionBgBrush}" />
     </Style>
 
@@ -245,9 +336,9 @@
       <Setter Property="Padding" Value="2" />
     </Style>
     <Style Selector="TreeViewItem">
-      <Setter Property="MinHeight" Value="19" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="21" />
+      <Setter Property="Padding" Value="0,1" />
+      <Setter Property="FontSize" Value="12.5" />
     </Style>
 
     <Style Selector="MenuItem">
@@ -258,14 +349,19 @@
 
     <Style Selector="DataGrid">
       <Setter Property="Background" Value="{DynamicResource InputBgBrush}" />
-      <Setter Property="RowBackground" Value="Transparent" />
-      <Setter Property="VerticalGridLinesBrush" Value="{DynamicResource ListHeaderBorderBrush}" />
-      <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource ListHeaderBorderBrush}" />
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="RowBackground" Value="{DynamicResource InputBgBrush}" />
+      <Setter Property="VerticalGridLinesBrush" Value="{DynamicResource ListRowBorderBrush}" />
+      <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource ListRowBorderBrush}" />
+      <Setter Property="FontSize" Value="12.5" />
     </Style>
     <Style Selector="DataGridRow">
-      <Setter Property="MinHeight" Value="22" />
+      <Setter Property="MinHeight" Value="20" />
       <Setter Property="FontSize" Value="12" />
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+    <Style Selector="DataGridRow:nth-child(2n) /template/ Rectangle#BackgroundRectangle">
+      <Setter Property="Fill" Value="{DynamicResource ListAltRowBgBrush}" />
+      <Setter Property="Opacity" Value="1" />
     </Style>
     <Style Selector="DataGridRow:pointerover /template/ Rectangle#BackgroundRectangle">
       <Setter Property="Fill" Value="{DynamicResource ListHoverBgBrush}" />
@@ -276,7 +372,7 @@
       <Setter Property="Opacity" Value="1" />
     </Style>
     <Style Selector="DataGridCell">
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontSize" Value="12.5" />
     </Style>
     <Style Selector="DataGridCell:focus /template/ Grid#FocusVisual">
       <Setter Property="IsVisible" Value="False" />

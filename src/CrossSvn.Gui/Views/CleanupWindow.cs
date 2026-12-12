@@ -83,29 +83,22 @@ public sealed class CleanupWindow : Window
             ItemTemplate = new FuncDataTemplate<SvnStatusEntry>((entry, _) =>
             {
                 if (entry is null) return new Panel();
-                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,105"), Margin = new Thickness(4, 1) };
+                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,115"), Margin = new Thickness(4, 0) };
 
-                var pathTxt = new TextBlock
-                {
-                    Text = entry.RelativePath,
-                    FontSize = 12,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                };
+                var pathPanel = UiKit.CreateIconPathPanel(
+                    entry.RelativePath,
+                    UiKit.StatusBrushKey(entry.ItemStatus),
+                    entry.FullPath,
+                    entry.IsMacOsPackage || Directory.Exists(entry.FullPath),
+                    fontSize: 12.5);
+                pathPanel.Margin = new Thickness(0, 0, 8, 0);
                 ToolTip.SetTip(grid, entry.FullPath);
-                grid.Children.Add(pathTxt);
+                grid.Children.Add(pathPanel);
 
-                var statusTxt = new TextBlock
-                {
-                    Text = entry.ItemStatus.ToString(),
-                    FontSize = 11.5,
-                    FontWeight = FontWeight.SemiBold,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                UiKit.ApplyStatusForeground(statusTxt, entry.ItemStatus);
-                Grid.SetColumn(statusTxt, 1);
-                grid.Children.Add(statusTxt);
+                var statusBadge = UiKit.CreateStatusBadge(entry.ItemStatus);
+                statusBadge.HorizontalAlignment = HorizontalAlignment.Right;
+                Grid.SetColumn(statusBadge, 1);
+                grid.Children.Add(statusBadge);
 
                 return grid;
             })
@@ -199,9 +192,13 @@ public sealed class CleanupWindow : Window
         {
             _previewHeader.Text = "正在扫描待清理清单，请稍候...";
             var entries = await AppRuntime.Instance.Svn.GetStatusAsync(_wcPath, includeUnversioned: true, includeIgnored: true);
-            var matched = entries.Where(e =>
-                (_deleteUnversionedCheck.IsChecked == true && e.ItemStatus == SvnItemStatus.Unversioned) ||
-                (_deleteIgnoredCheck.IsChecked == true && e.ItemStatus == SvnItemStatus.Ignored)).ToList();
+            var matched = entries
+                .Where(e =>
+                    (_deleteUnversionedCheck.IsChecked == true && e.ItemStatus == SvnItemStatus.Unversioned) ||
+                    (_deleteIgnoredCheck.IsChecked == true && e.ItemStatus == SvnItemStatus.Ignored))
+                .OrderBy(e => UiKit.StatusSortRank(e.ItemStatus))
+                .ThenBy(e => e.RelativePath, StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
             _previewItems.Clear();
             foreach (var item in matched)
