@@ -916,7 +916,10 @@ public sealed class CacheDaemonServer : IAsyncDisposable
         ["branch"] = new("branch", "SVN 分支与标签 (Branch/Tag)...", "SVN 分支與標籤 (Branch/Tag)...", "SVN Branch / Tag...", "branch.ico"),
         ["switch"] = new("switch", "SVN 切换分支 (Switch)...", "SVN 切換分支 (Switch)...", "SVN Switch...", "switch.ico"),
         ["merge"] = new("merge", "SVN 三模式合并向导 (Merge)...", "SVN 合併精靈 (Merge)...", "SVN Merge...", "merge.ico"),
-        ["shelve"] = new("shelve", "SVN 搁置与补丁 (Shelve/Patch)...", "SVN 擱置與修補檔 (Shelve/Patch)...", "SVN Shelve / Patch...", "shelve.ico"),
+        ["shelve"] = new("shelve", "SVN 搁置 (Shelve)...", "SVN 擱置 (Shelve)...", "SVN Shelve...", "shelve.ico"),
+        ["unshelve"] = new("unshelve", "SVN 取消搁置 (Unshelve)...", "SVN 取消擱置 (Unshelve)...", "SVN Unshelve...", "shelve.ico"),
+        ["createpatch"] = new("createpatch", "SVN 创建补丁 (Create Patch)...", "SVN 建立修補檔 (Create Patch)...", "SVN Create Patch...", "shelve.ico"),
+        ["applypatch"] = new("applypatch", "SVN 应用补丁 (Apply Patch)...", "SVN 套用修補檔 (Apply Patch)...", "SVN Apply Patch...", "shelve.ico"),
         ["properties"] = new("properties", "SVN 属性与元数据 (Properties)...", "SVN 屬性與中繼資料 (Properties)...", "SVN Properties...", "properties.ico"),
         ["maintenance"] = new("maintenance", "SVN 重定位与导入导出 (Maintenance)...", "SVN 重新定位與匯入匯出 (Maintenance)...", "SVN Relocate & Import/Export...", "relocate.ico"),
         ["monitor"] = new("monitor", "SVN 托盘仓库监控器 (Project Monitor)...", "SVN 系統匣儲存庫監控器 (Project Monitor)...", "SVN Project Monitor...", "monitor.ico"),
@@ -1167,7 +1170,7 @@ public sealed class CacheDaemonServer : IAsyncDisposable
                     if (hasAddedChild) subKeys.Add("undoadd");
                     subKeys.Add("-");
                     subKeys.AddRange(["branch", "switch", "merge", "maintenance", "-"]);
-                    subKeys.AddRange(["add", "shelve", "properties", "-"]);
+                    subKeys.AddRange(["add", "shelve", "unshelve", "createpatch", "applypatch", "properties", "-"]);
                     subKeys.AddRange(["monitor", "settings"]);
                 }
             }

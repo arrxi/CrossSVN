@@ -5,9 +5,11 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
@@ -39,6 +41,13 @@ public sealed class CommitWindow : Window
     private List<SelectableStatusRow> _allRows = [];
     private bool _hasLoadedOnce;
     private TsvnFolderRules _folderRules = new();
+    private string _repoUuid = string.Empty;
+    private string _wcRootPath = string.Empty;
+    private readonly HashSet<string> _extraDroppedPaths = new(StringComparer.OrdinalIgnoreCase);
+    private Point? _dragStartPoint;
+    private SelectableStatusRow? _dragPressedRow;
+    private bool _isPointerDownForDrag;
+    private bool _isDraggingOut;
 
     private readonly TextEditor _messageBox;
     private CompletionWindow? _completionWindow;
@@ -218,9 +227,9 @@ public sealed class CommitWindow : Window
         _commitBtn.IsVisible = !_checkModsOnly;
 
         var showLogBtn = UiKit.MakeButton("显示日志(G)", (_, _) => new LogWindow(_workingCopyPath).Show(this));
-        var openShelveBtn = UiKit.MakeButton("搁置/补丁...", (_, _) =>
+        var openShelveBtn = UiKit.MakeButton("搁置...", (_, _) =>
         {
-            var win = new ShelfPatchWindow(_workingCopyPath);
+            var win = new ShelveWindow(_workingCopyPath);
             win.Closed += async (_, _) => await ReloadStatusAsync(false);
             win.Show(this);
         });
@@ -358,6 +367,8 @@ public sealed class CommitWindow : Window
         listFrameInner.Children.Add(listBox);
         var listFrame = UiKit.MakeSectionBorder(listFrameInner);
 
+        WireFileListDragAndDrop(listBox, listFrame);
+
         var changesDock = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(quickSelectBar, Dock.Top);
         changesDock.Children.Add(quickSelectBar);
@@ -365,15 +376,22 @@ public sealed class CommitWindow : Window
         changesDock.Children.Add(_warningsContainer);
         changesDock.Children.Add(listFrame);
 
-        var changesGroup = UiKit.MakeGroupBox("变更列表 (双击文件查看差异):", changesDock);
+        var changesGroup = UiKit.MakeGroupBox("变更列表 (双击查看差异，支持拖入/拖出文件):", changesDock);
         root.Children.Add(changesGroup);
         Content = root;
 
         Opened += async (_, _) =>
         {
             var info = await AppRuntime.Instance.Svn.GetInfoAsync(_workingCopyPath);
-            if (!string.IsNullOrEmpty(info?.Url))
-                _repoUrlLabel.Text = info.Url;
+            if (info is not null)
+            {
+                if (!string.IsNullOrEmpty(info.Url))
+                    _repoUrlLabel.Text = info.Url;
+                _repoUuid = info.RepositoryUuid;
+                _wcRootPath = !string.IsNullOrEmpty(info.WorkingCopyRoot)
+                    ? Path.GetFullPath(info.WorkingCopyRoot)
+                    : Path.GetFullPath(_workingCopyPath);
+            }
 
             _folderRules = await AppRuntime.Instance.Svn.GetFolderRulesAsync(_workingCopyPath);
             if (!string.IsNullOrEmpty(_folderRules.LogTemplate) && string.IsNullOrEmpty(_messageBox.Text))
@@ -389,11 +407,43 @@ public sealed class CommitWindow : Window
     {
         try
         {
-            var entries = await AppRuntime.Instance.Svn.GetStatusAsync(
+            var scanned = await AppRuntime.Instance.Svn.GetStatusAsync(
                 _workingCopyPath,
                 includeUnversioned: _showUnversionedCheck.IsChecked == true,
                 includeIgnored: _showIgnoredCheck.IsChecked == true,
                 checkRemoteRepository: checkRemote);
+
+            var entries = new List<SvnStatusEntry>(scanned);
+            if (_extraDroppedPaths.Count > 0)
+            {
+                var seenPaths = new HashSet<string>(
+                    entries.Select(e => Path.GetFullPath(e.FullPath)),
+                    StringComparer.OrdinalIgnoreCase);
+
+                foreach (var extraPath in _extraDroppedPaths.ToList())
+                {
+                    if (!File.Exists(extraPath) && !Directory.Exists(extraPath))
+                    {
+                        _extraDroppedPaths.Remove(extraPath);
+                        continue;
+                    }
+                    if (seenPaths.Contains(extraPath))
+                        continue;
+
+                    var extraEntries = await AppRuntime.Instance.Svn.GetStatusAsync(
+                        extraPath,
+                        includeUnversioned: true,
+                        includeIgnored: false,
+                        checkRemoteRepository: checkRemote);
+
+                    foreach (var ee in extraEntries)
+                    {
+                        var full = Path.GetFullPath(ee.FullPath);
+                        if (seenPaths.Add(full))
+                            entries.Add(NormalizeEntryRelativePath(ee));
+                    }
+                }
+            }
 
             Dictionary<string, SelectableStatusRow>? prevByPath = null;
             if (_hasLoadedOnce)
@@ -1180,7 +1230,7 @@ public sealed class CommitWindow : Window
         var paths = GetContextTargetRows(listBox, clickedRow)
             .Select(r => r.Entry.FullPath)
             .ToList();
-        var win = new ShelfPatchWindow(_workingCopyPath, initialApplyPatchTab: false, preselectedPaths: paths);
+        var win = new ShelveWindow(_workingCopyPath, preselectedPaths: paths);
         win.Closed += async (_, _) => await ReloadStatusAsync(false);
         win.Show(this);
     }
@@ -1219,6 +1269,371 @@ public sealed class CommitWindow : Window
         var targets = GetContextTargetRows(listBox, clickedRow);
         var text = string.Join(Environment.NewLine, targets.Select(r => r.Entry.FullPath));
         await Clipboard.SetTextAsync(text);
+    }
+
+    private void WireFileListDragAndDrop(ListBox listBox, Border listFrame)
+    {
+        // 1. Drag OUT from CommitWindow's file list (into another CommitWindow, Explorer/Finder, or editor)
+        listBox.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (!e.GetCurrentPoint(listBox).Properties.IsLeftButtonPressed)
+            {
+                _dragStartPoint = null;
+                _dragPressedRow = null;
+                _isPointerDownForDrag = false;
+                return;
+            }
+
+            if (e.Source is Visual src &&
+                (src.FindAncestorOfType<CheckBox>() is not null ||
+                 src.FindAncestorOfType<ScrollBar>() is not null))
+            {
+                _dragStartPoint = null;
+                _dragPressedRow = null;
+                _isPointerDownForDrag = false;
+                return;
+            }
+
+            _dragStartPoint = e.GetPosition(listBox);
+            _dragPressedRow = (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>()?.DataContext as SelectableStatusRow;
+            _isPointerDownForDrag = true;
+        }, RoutingStrategies.Tunnel);
+
+        listBox.AddHandler(PointerReleasedEvent, (_, _) =>
+        {
+            _dragStartPoint = null;
+            _dragPressedRow = null;
+            _isPointerDownForDrag = false;
+        }, RoutingStrategies.Tunnel);
+
+        listBox.PointerMoved += async (_, e) =>
+        {
+            if (!_dragStartPoint.HasValue || !_isPointerDownForDrag || _isDraggingOut)
+                return;
+
+            if (!e.GetCurrentPoint(listBox).Properties.IsLeftButtonPressed)
+            {
+                _dragStartPoint = null;
+                _dragPressedRow = null;
+                _isPointerDownForDrag = false;
+                return;
+            }
+
+            var pos = e.GetPosition(listBox);
+            if (Math.Abs(pos.X - _dragStartPoint.Value.X) < 6 &&
+                Math.Abs(pos.Y - _dragStartPoint.Value.Y) < 6)
+            {
+                return;
+            }
+
+            var selectedRows = listBox.SelectedItems?.OfType<SelectableStatusRow>().ToList() ?? [];
+            if (_dragPressedRow is not null && !selectedRows.Contains(_dragPressedRow))
+            {
+                selectedRows = [_dragPressedRow];
+            }
+            else if (selectedRows.Count == 0 && _dragPressedRow is not null)
+            {
+                selectedRows.Add(_dragPressedRow);
+            }
+
+            var existingPaths = selectedRows
+                .Select(r => Path.GetFullPath(r.Entry.FullPath))
+                .Where(p => File.Exists(p) || Directory.Exists(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (existingPaths.Count == 0)
+            {
+                _dragStartPoint = null;
+                _dragPressedRow = null;
+                _isPointerDownForDrag = false;
+                return;
+            }
+
+            _isDraggingOut = true;
+            _dragStartPoint = null;
+            _dragPressedRow = null;
+            try
+            {
+                var storageItems = new List<IStorageItem>(existingPaths.Count);
+                foreach (var p in existingPaths)
+                {
+                    if (Directory.Exists(p))
+                    {
+                        var folder = await StorageProvider.TryGetFolderFromPathAsync(p);
+                        if (folder is not null) storageItems.Add(folder);
+                    }
+                    else if (File.Exists(p))
+                    {
+                        var file = await StorageProvider.TryGetFileFromPathAsync(p);
+                        if (file is not null) storageItems.Add(file);
+                    }
+                }
+
+                if (storageItems.Count == 0 || !_isPointerDownForDrag)
+                    return;
+
+                var data = new DataObject();
+                data.Set(DataFormats.Files, storageItems);
+                data.Set(DataFormats.Text, string.Join(Environment.NewLine, existingPaths));
+                await DragDrop.DoDragDrop(e, data, DragDropEffects.Copy);
+            }
+            catch
+            {
+                // Ignore platform drag cancellation errors
+            }
+            finally
+            {
+                _isDraggingOut = false;
+                _isPointerDownForDrag = false;
+            }
+        };
+
+        // 2. Drop INTO CommitWindow's file list (from Explorer/Finder or another CommitWindow)
+        DragDrop.SetAllowDrop(listFrame, true);
+        DragDrop.SetAllowDrop(listBox, true);
+
+        void SetDropHighlight(bool active)
+        {
+            listFrame.BorderThickness = active ? new Thickness(2) : new Thickness(1);
+            listFrame[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(
+                active ? "WinPrimaryBorderBrush" : "CardBorderBrush");
+        }
+
+        listFrame.AddHandler(DragDrop.DragOverEvent, (_, e) =>
+        {
+            // Prevent dropping back onto the same CommitWindow that initiated the drag
+            if (!_isDraggingOut && e.Data.Contains(DataFormats.Files))
+            {
+                e.DragEffects = DragDropEffects.Copy;
+                SetDropHighlight(true);
+            }
+            else
+            {
+                e.DragEffects = DragDropEffects.None;
+                SetDropHighlight(false);
+            }
+            e.Handled = true;
+        });
+
+        listFrame.AddHandler(DragDrop.DragLeaveEvent, (_, _) => SetDropHighlight(false));
+
+        listFrame.AddHandler(DragDrop.DropEvent, async (_, e) =>
+        {
+            SetDropHighlight(false);
+            e.Handled = true;
+
+            if (_isDraggingOut)
+                return;
+
+            var files = e.Data.GetFiles();
+            if (files is null) return;
+
+            var localPaths = files
+                .Select(f => f.TryGetLocalPath())
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(p => Path.GetFullPath(p!))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (localPaths.Count > 0)
+                await HandleDroppedPathsAsync(localPaths, listBox);
+        });
+    }
+
+    private async Task HandleDroppedPathsAsync(IReadOnlyList<string> droppedPaths, ListBox listBox)
+    {
+        int addedOrCheckedCount = 0;
+        int autoAddedToSvnCount = 0;
+        int skippedDiffRepo = 0;
+        int skippedNotInWc = 0;
+        int skippedClean = 0;
+        string? firstHighlightedPath = null;
+
+        try
+        {
+            var rowByFullPath = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < _allRows.Count; i++)
+                rowByFullPath.TryAdd(Path.GetFullPath(_allRows[i].Entry.FullPath), i);
+
+            foreach (var rawPath in droppedPaths)
+            {
+                if (!File.Exists(rawPath) && !Directory.Exists(rawPath))
+                    continue;
+
+                var info = await TryGetNearestVersionedInfoAsync(rawPath);
+                if (info is null)
+                {
+                    skippedNotInWc++;
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(_repoUuid) &&
+                    !string.IsNullOrEmpty(info.RepositoryUuid) &&
+                    !string.Equals(_repoUuid, info.RepositoryUuid, StringComparison.OrdinalIgnoreCase))
+                {
+                    skippedDiffRepo++;
+                    continue;
+                }
+
+                var scanned = await AppRuntime.Instance.Svn.GetStatusAsync(rawPath, includeUnversioned: true, includeIgnored: false);
+
+                // Automatically `svn add` dropped unversioned files/folders so they are ready to commit
+                var unversionedPaths = scanned
+                    .Where(e => e.ItemStatus == SvnItemStatus.Unversioned)
+                    .Select(e => Path.GetFullPath(e.FullPath))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (unversionedPaths.Count == 0 && scanned.Count == 0 &&
+                    !string.Equals(Path.GetFullPath(info.Path), rawPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Single unversioned file inside a versioned folder when svn status returned empty
+                    unversionedPaths.Add(rawPath);
+                }
+
+                if (unversionedPaths.Count > 0)
+                {
+                    var addWorkDir = Directory.Exists(info.Path)
+                        ? info.Path
+                        : (Path.GetDirectoryName(info.Path) ?? (Directory.Exists(_workingCopyPath) ? _workingCopyPath : Path.GetDirectoryName(_workingCopyPath) ?? _workingCopyPath));
+                    var addRes = await AppRuntime.Instance.Svn.AddAsync(unversionedPaths, addWorkDir);
+                    if (addRes.IsSuccess)
+                    {
+                        autoAddedToSvnCount += unversionedPaths.Count;
+                        CrossSvn.Core.Ipc.ShellIpcClient.NotifyWorkingCopyChangedFireAndForget(addWorkDir);
+                        scanned = await AppRuntime.Instance.Svn.GetStatusAsync(rawPath, includeUnversioned: true, includeIgnored: false);
+                    }
+                }
+
+                var actionable = scanned
+                    .Where(e => e.ItemStatus != SvnItemStatus.Normal || e.PropsStatus != SvnItemStatus.None || e.IsSwitched)
+                    .ToList();
+
+                if (actionable.Count == 0)
+                {
+                    skippedClean++;
+                    continue;
+                }
+
+                foreach (var entry in actionable)
+                {
+                    var normEntry = NormalizeEntryRelativePath(entry);
+                    var full = Path.GetFullPath(normEntry.FullPath);
+                    if (!IsPathUnderDirectory(full, _workingCopyPath))
+                        _extraDroppedPaths.Add(full);
+
+                    if (rowByFullPath.TryGetValue(full, out int existingIdx))
+                    {
+                        var existing = _allRows[existingIdx];
+                        _allRows[existingIdx] = new SelectableStatusRow
+                        {
+                            Entry = normEntry,
+                            IsChecked = true,
+                            RestoreAfterCommit = existing.RestoreAfterCommit,
+                            PreCommitSnapshotFile = existing.PreCommitSnapshotFile
+                        };
+                    }
+                    else
+                    {
+                        rowByFullPath[full] = _allRows.Count;
+                        _allRows.Add(new SelectableStatusRow
+                        {
+                            Entry = normEntry,
+                            IsChecked = true
+                        });
+                    }
+
+                    firstHighlightedPath ??= full;
+                    addedOrCheckedCount++;
+                }
+            }
+
+            if (addedOrCheckedCount > 0)
+            {
+                _allRows = _allRows
+                    .OrderBy(r => UiKit.StatusSortRank(r.Entry.ItemStatus))
+                    .ThenBy(r => r.Entry.RelativePath, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                ApplyFilter();
+
+                if (firstHighlightedPath is not null)
+                {
+                    var targetRow = _visibleRows.FirstOrDefault(r =>
+                        string.Equals(Path.GetFullPath(r.Entry.FullPath), firstHighlightedPath, StringComparison.OrdinalIgnoreCase));
+                    if (targetRow is not null)
+                    {
+                        listBox.SelectedItem = targetRow;
+                        listBox.ScrollIntoView(targetRow);
+                    }
+                }
+
+                if (autoAddedToSvnCount > 0)
+                {
+                    _summaryFooter.Text = $"已拖入 {addedOrCheckedCount} 项（其中 {autoAddedToSvnCount} 项未受控文件已自动加入版本控制） · {_summaryFooter.Text}";
+                }
+            }
+            else if (skippedDiffRepo > 0 || skippedNotInWc > 0 || skippedClean > 0)
+            {
+                var reasons = new List<string>();
+                if (skippedDiffRepo > 0) reasons.Add($"{skippedDiffRepo} 项属于其他 SVN 仓库（无法跨仓库原子提交）");
+                if (skippedNotInWc > 0) reasons.Add($"{skippedNotInWc} 项不在 SVN 工作副本目录中");
+                if (skippedClean > 0) reasons.Add($"{skippedClean} 项当前没有本地修改");
+                await UiKit.ShowInfoAsync(this, "拖入的文件无可提交变更", string.Join("\n", reasons));
+            }
+        }
+        catch (Exception ex)
+        {
+            await UiKit.ShowInfoAsync(this, "处理拖入文件失败", ex.Message);
+        }
+    }
+
+    private async Task<SvnInfo?> TryGetNearestVersionedInfoAsync(string fullPath)
+    {
+        var cur = fullPath;
+        while (!string.IsNullOrEmpty(cur))
+        {
+            var info = await AppRuntime.Instance.Svn.GetInfoAsync(cur);
+            if (info is not null && !string.IsNullOrEmpty(info.RepositoryRoot))
+                return info;
+
+            var parent = Path.GetDirectoryName(cur);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, cur, StringComparison.OrdinalIgnoreCase))
+                break;
+            cur = parent;
+        }
+        return null;
+    }
+
+    private SvnStatusEntry NormalizeEntryRelativePath(SvnStatusEntry entry)
+    {
+        var full = Path.GetFullPath(entry.FullPath);
+        var baseDir = Directory.Exists(_workingCopyPath)
+            ? Path.GetFullPath(_workingCopyPath)
+            : (Path.GetDirectoryName(Path.GetFullPath(_workingCopyPath)) ?? Path.GetFullPath(_workingCopyPath));
+
+        string rel;
+        if (IsPathUnderDirectory(full, baseDir))
+            rel = Path.GetRelativePath(baseDir, full);
+        else if (!string.IsNullOrEmpty(_wcRootPath) && IsPathUnderDirectory(full, _wcRootPath))
+            rel = Path.GetRelativePath(_wcRootPath, full);
+        else
+            rel = full;
+
+        if (string.IsNullOrEmpty(rel) || rel == ".")
+            rel = Path.GetFileName(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+        return entry with { RelativePath = rel };
+    }
+
+    private static bool IsPathUnderDirectory(string candidatePath, string dirPath)
+    {
+        if (string.IsNullOrWhiteSpace(dirPath)) return false;
+        var normDir = Path.GetFullPath(dirPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var normCand = Path.GetFullPath(candidatePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return string.Equals(normCand, normDir, StringComparison.OrdinalIgnoreCase) ||
+               normCand.StartsWith(normDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AddHeader(Grid grid, int col, string text)
